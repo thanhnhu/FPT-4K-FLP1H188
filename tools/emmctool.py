@@ -245,8 +245,14 @@ class Tftp:
             else:
                 self.safe_sendto(ts, struct.pack('!H',TACK)+struct.pack('!H',blk), cli)
         f.close(); ts.close(); self.last_recv = (fname, nbytes)
-    def _send(self, cli, fname, opts):                  # u-boot GET (restore)
+    def _send(self, cli, fname, opts):                  # u-boot GET (restore payload, or file from outdir)
         payload = self.payload
+        if not payload:                                 # server mode: serve the requested file by name
+            try:
+                with open(os.path.join(self.outdir, os.path.basename(fname)), 'rb') as f:
+                    payload = f.read()
+            except OSError:
+                payload = b''
         blksize = int(opts.get('blksize', '512'))
         ts = self._mksock(); self.last_sent_ok = False
         # OACK negotiation if the client offered options

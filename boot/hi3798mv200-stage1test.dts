@@ -1,0 +1,101 @@
+/dts-v1/;
+
+/*
+ * MINIMAL TEST device tree for the first stage1 -> TF-A BL31 board round only.
+ * It is NOT a full board DTS: it describes just enough (CPUs+PSCI, memory, GIC,
+ * ARMv8 timer, PL011 UART0) to validate the boot chain and, with a kernel that
+ * has an embedded initramfs, reach a shell. For real driver bring-up use the
+ * full hi3798mv200 dts from the histb-mainline kernel tree instead.
+ *
+ * Addresses taken from TF-A plat/hisilicon/hi3798mv200h and cross-checked
+ * against the EC6109U research (same SoC, same 1GB DDR3 'mv2dma').
+ *
+ * The /memreserve/ MUST match the stage1 header BL31 window (0x02001000 +
+ * 0x14000); BL31 stays resident at EL3 in those pages for the whole kernel run.
+ */
+
+/memreserve/ 0x02001000 0x00014000;
+
+/ {
+	compatible = "hisilicon,hi3798mv200";
+	#address-cells = <2>;
+	#size-cells = <2>;
+	interrupt-parent = <&gic>;
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "console=ttyAMA0,115200 earlycon=pl011,0xf8b00000 rdinit=/bin/sh";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0>;
+			enable-method = "psci";
+		};
+		cpu1: cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <1>;
+			enable-method = "psci";
+		};
+		cpu2: cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <2>;
+			enable-method = "psci";
+		};
+		cpu3: cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <3>;
+			enable-method = "psci";
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-1.0", "arm,psci-0.2";
+		method = "smc";
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <1 13 0xf08>, <1 14 0xf08>, <1 11 0xf08>, <1 10 0xf08>;
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x40000000>;	/* 1 GiB DDR3 */
+	};
+
+	gic: interrupt-controller@f1001000 {
+		compatible = "arm,cortex-a15-gic";
+		#interrupt-cells = <3>;
+		interrupt-controller;
+		reg = <0x0 0xf1001000 0x0 0x1000>,	/* GICD */
+		      <0x0 0xf1002000 0x0 0x2000>;	/* GICC */
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x0 0x0 0xffffffff>;
+
+		uart0: serial@f8b00000 {
+			compatible = "arm,pl011", "arm,primecell";
+			reg = <0xf8b00000 0x1000>;
+			interrupts = <0 49 4>;
+			clock-frequency = <75000000>;
+			status = "okay";
+		};
+	};
+
+	aliases {
+		serial0 = &uart0;
+	};
+};

@@ -21,3 +21,12 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+
+# external downloaded repos (untrusted, large)
+third_party/
+
+# stage1/TF-A build outputs (reproducible; sources kept in boot/ and third_party/)
+boot/build/
+*.dtb
+blob.bin
+bl31.bin
