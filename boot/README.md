@@ -48,6 +48,20 @@ Chỉ cần `blob.bin` + `bl31.bin`. BL31 không parse DTB, nên thấy **banner
 **Kết quả mong đợi vòng 1:** thấy banner BL31 ⇒ stage1→BL31 chạy được trên phần cứng ta.
 BL31 sau đó nhảy BL33=`0x08000000`; vòng 1 chưa nạp kernel nên sẽ dừng/fault sau banner — **OK**.
 
+### ✅ VÒNG 1 — ĐÃ PASS (2026-12-08)
+Chạy thật trên box (blob.bin 91729B, bl31.bin 20484B, `go 0x02000000`):
+```
+[T1  ] hi3798mv200h stage1 entered in ARM state
+[T1.8] REG_CPU_RST secondaries held = 0x01C1EE00
+[T1.2] RVBAR/AARCH_MODE written
+[T1.5] HVBAR trick, wfi now
+NOTICE:  BL31: v2.15.0(release):b5bc39c
+NOTICE:  BL31: Built : 17:51:22, Dec  7 2026
+```
+⇒ Chuỗi stage1→TF-A BL31 chạy trên phần cứng ta, và **địa chỉ chip header `hi3798mv200h`
+(RVBAR/AARCH_MODE/CPU_RST) ĐÚNG cho box MV200 này** — không cần sửa. Sau banner BL31 nhảy
+BL33=0x08000000 (chưa nạp kernel) nên dừng; cần power-cycle + `emmctool bootstrap` cho vòng sau.
+
 ## Vòng 2 — thêm kernel để lên shell
 Build kernel mainline (nhánh `histb` của `histb-mainline/linux`) + DTB đầy đủ + initramfs busybox,
 nạp thêm `tftp 0x08000000 Image` trước `go`. (Image mang initramfs nên không cần download thứ 4.)
