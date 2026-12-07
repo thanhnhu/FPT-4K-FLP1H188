@@ -1,0 +1,23 @@
+# ---- large raw dumps (NEVER commit) ----
+*.img
+*.img.sha256
+emmc_dump/
+_restore_serve/
+parts/
+*.ext4
+
+# ---- SECRETS pulled from the box - DO NOT PUBLISH ----
+# device private keys / certs / DRM keybox / crypt hashes
+*private_key*.pem
+*_key.pem
+ssl_cert.pem
+logfile.key
+cert.bin
+cred_scan.txt
+secrets/
+
+# ---- python / os cruft ----
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

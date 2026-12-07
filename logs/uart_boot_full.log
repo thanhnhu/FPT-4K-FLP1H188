@@ -1,0 +1,560 @@
+reboot
+system reboot
+
+
+System startup
+
+
+Relocate Boot
+
+Jump to C code
+
+
+miniboot 1.0.0 (vitoliu@stbbuilder-lxc-vm) (13:37:48 Nov 15 2021)
+
+CPU:          Hi3798Mv200 (CA)
+Boot Media:   eMMC
+DDR Size:     1GB
+
+Serial initialize finish
+
+The DDR Layout:
+       Total DDR: 0x00000000 - 0x01100000 [  ] 17MB
+           stack: 0x00000000 - 0x00a00000 [CB] 10MB
+          malloc: 0x00a00000 - 0x00bee000 [CB] 1.92MB
+          global: 0x00bee000 - 0x00c00000 [CB] 72KB
+           .text: 0x00c00000 - 0x00c9cc48 [CB] 0.61MB
+           .data: 0x00c9cc48 - 0x00d5e974 [CB] 0.75MB
+       pagetable: 0x00e00000 - 0x00e04000 [CB] 16KB
+        irqstack: 0x00e04000 - 0x00e24000 [CB] 128KB
+             DMA: 0x00f00000 - 0x01100000 [  ] 2MB
+          kernel: 0x01fffeb0 - 0x05fffeb0 [  ] 64MB
+        bootargs: 0x07000000 - 0x07100000 [  ] 1MB
+         reserve: 0x21000000 - 0x3a000000 [  ] 400MB
+   early reserve: 0x3a000000 - 0x3b000000 [  ] 16MB
+
+
+MMC/SD controller initialization.
+scan edges:2 p2f:6 f2p:1
+mix set temp-phase 3
+scan elemnts: startp:7 endp:126
+Tuning SampleClock. mix set phase:[04/07] ele:[02/16] 
+MMC/SD Card:
+    MID:         0x15
+    Read Block:  512 Bytes
+    Write Block: 512 Bytes
+    Chip Size:   7456M Bytes (High Capacity)
+    Name:        "8GTF4R"
+    Chip Type:   MMC
+    Version:     5.1
+    Speed:       100000000Hz
+    Mode:        HS400
+    Voltage:     1.8V
+    Bus Width:   8bit
+    Boot Addr:   0 Bytes
+Found flash memory controller hifmc100.
+
+penChipType=0x23,penChipID=0x200,u32StartCode=0x1,u32EnableCrcCheck=0x0!
+Env: Found Env in DDR address:0x00bee004
+
+Press Ctrl+C quit autoboot 0 
+SDK Version: HiSTBLinuxV100R005C00SPC070_20190601
+
+penChipType=0x23,penChipID=0x200,u32StartCode=0x1,u32EnableCrcCheck=0x0!
+Move bl31 img from 0x3D200000 to 0x3AA00000, 0x200000 Bytes
+Copy slave cpu bootcode from 0x0xc0a580 to 0x0xffff0000, 4096 Bytes
+## Starting Secure OS at 0x3D400000 ...
+## Secure OS Image:
+   Header Size: 0x800 (2 KB)
+   Kernel Load Addresss: 0x3C008000
+   Kernel Size: 0x274538 (2513 KB)
+   Task Number: 17
+   Task Total Size: 0x1EA000 (1960 KB)
+   Move SecureOS kernel from 0x3D400800 to 0x3C008000, 2513KB
+   Move systab and strtab from 0x3D609708 to 0x3D85ED38, 429 KB
+   Move TAs from 0x3D674D38 to 0x3D400800, 1960KB
+## Succeed to load SecureOS
+penChipType=0x23,penChipID=0x200,u32StartCode=0x1,u32EnableCrcCheck=0x0!
+common/kern_param.c: *** parameter pdm_tag has exist
+Check Hisilicon_ADVCA ...
+Not hisilicon ADVCA image ...
+Kernel Name:   Linux-4.4.176_hi3798mv2x
+Kernel Size:   60334995
+Load Address:  0x02000000
+Entry Address: 0x02000000
+Starting kernel ...
+
+Save kernel parameter to 0x00000100
+ATAGS [0x00000100 - 0x00000508], 1544 Bytes
+Start TEE with aarch32 kernel...
+bl33_ep->spsr = 0x1D3
+Start Warm Reseting
+NOTICE:  BL31: v1.2(debug):b90a44f
+NOTICE:  BL31: Built : 00:55:55, Nov 29 2019
+INFO:    BL31: Initializing runtime services
+INFO:    BL31: Initializing BL32
+INFO:    BL31: Preparing for EL3 exit to normal world
+INFO:    Entry point address = 0x2000000
+INFO:    SPSR = 0x1d3
+
+Booting Linux on physical CPU 0x0
+Linux version 4.4.176_hi3798mv2x (vitoliu@stbbuilder-lxc-vm) (gcc version 7.3.1 20180425 (gcc-linaro-7.3-2018.04 glibc-2.29 czyong Thu Apr 25 08:45:06 CST 2019) ) #3 SMP Mon Nov 15 14:23:13 CST 2021
+CPU: ARMv7 Processor [410fd034] revision 4 (ARMv7), cr=10c0383d
+CPU: PIPT / VIPT nonaliasing data cache, VIPT aliasing instruction cache
+initmrd: found no initmrd.
+Machine model: Hisilicon
+cma: Reserved 200 MiB at 0x2a000000
+cma: Reserved 4 MiB at 0x3a400000
+Memory policy: Data cache writealloc
+psci: probing for conduit method from DT.
+psci: PSCIv1.0 detected in firmware.
+psci: Using standard PSCI v0.2 function IDs
+psci: Trusted OS migration not required
+PERCPU: Embedded 13 pages/cpu @dfc5d000 s22092 r8192 d22964 u53248
+Built 1 zonelists in Zone order, mobility grouping on.  Total pages: 238840
+Kernel command line: console=ttyAMA0,115200 root=/dev/ram0 rw blkdevparts=mmcblk0:1M(boot),1M(bootargs),4M(baseparam),4M(pqparam),4M(logo),4M(deviceinfo),4M(softwareinfo),4M(loaderdb),4M(loaderdbbak),64M(loader),64M(loaderbak),8M(trustedcore),64M(kernel),64M(kernelbak),480M(browser),480M(rootfsbak),128M(configs),4M(sysflag1),4M(sysflag2),4M(otp_area),64M(Reserved),256M(tango),512M(mnt),512M(download),8M(cadata),10M(trustedcorebak),20M(securestore),64M(data),64M(usrdata),-(others) initrd=0x8000000,0x0 root=/dev/ram ramdisk_size=81920 rootfstype=squashfs mem=937M mmz=ddr,0,0,200M vmalloc=500M secureos_load_addr=0x3D400000
+log_buf_len individual max cpu contribution: 4096 bytes
+log_buf_len total cpu_extra contributions: 12288 bytes
+log_buf_len min size: 16384 bytes
+log_buf_len: 32768 bytes
+early log buf free: 13764(84%)
+PID hash table entries: 2048 (order: 1, 8192 bytes)
+Dentry cache hash table entries: 65536 (order: 6, 262144 bytes)
+Inode-cache hash table entries: 32768 (order: 5, 131072 bytes)
+Memory: 666396K/959488K available (7853K kernel code, 565K rwdata, 2112K rodata, 54332K init, 524K bss, 84196K reserved, 208896K cma-reserved, 212276K highmem)
+Virtual kernel memory layout:
+    vector  : 0xffff0000 - 0xffff1000   (   4 kB)
+    fixmap  : 0xffc00000 - 0xfff00000   (3072 kB)
+    vmalloc : 0xe0800000 - 0xff800000   ( 496 MB)
+    lowmem  : 0xc0000000 - 0xe0400000   ( 516 MB)
+    pkmap   : 0xbfe00000 - 0xc0000000   (   2 MB)
+    modules : 0xbf000000 - 0xbfe00000   (  14 MB)
+      .text : 0xc0008000 - 0xc07b3984   (7855 kB)
+      .init : 0xc0a5d000 - 0xc3f6c000   (54332 kB)
+      .data : 0xc3f6c000 - 0xc3ff97b0   ( 566 kB)
+       .bss : 0xc3ffb000 - 0xc407e134   ( 525 kB)
+SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=4, Nodes=1
+Hierarchical RCU implementation.
+	Build-time adjustment of leaf fanout to 32.
+NR_IRQS:352
+clocksource: hisp804: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 79635851949 ns
+sched_clock: 32 bits at 24MHz, resolution 41ns, wraps every 89478484971ns
+Console: colour dummy device 80x30
+Calibrating delay loop... 3170.30 BogoMIPS (lpj=1585152)
+pid_max: default: 32768 minimum: 301
+Mount-cache hash table entries: 1024 (order: 0, 4096 bytes)
+Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes)
+CPU: Testing write buffer coherency: ok
+ftrace: allocating 26355 entries in 78 pages
+CPU0: update cpu_capacity 1024
+CPU0: thread -1, cpu 0, socket 0, mpidr 80000000
+Setting up static identity map for 0x8280 - 0x82d8
+CPU: hi3798mv200
+CPU1: update cpu_capacity 1024
+CPU1: thread -1, cpu 1, socket 0, mpidr 80000001
+CPU2: update cpu_capacity 1024
+CPU2: thread -1, cpu 2, socket 0, mpidr 80000002
+CPU3: update cpu_capacity 1024
+CPU3: thread -1, cpu 3, socket 0, mpidr 80000003
+Brought up 4 CPUs
+SMP: Total of 4 processors activated (12681.21 BogoMIPS).
+CPU: All CPU(s) started in SVC mode.
+CPU3: update max cpu_capacity 1024
+devtmpfs: initialized
+VFP support v0.3: implementor 41 architecture 3 part 40 variant 3 rev 4
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+futex hash table entries: 1024 (order: 4, 65536 bytes)
+PCIe read alloc area phyaddr 08  size 00000000
+PCIe write alloc area phyaddr 08  size 00000000
+NET: Registered protocol family 16
+DMA: preallocated 256 KiB pool for atomic coherent allocations
+CPU3: update max cpu_capacity 1024
+hw-breakpoint: found 5 (+1 reserved) breakpoint and 4 watchpoint registers.
+hw-breakpoint: maximum watchpoint size is 8 bytes.
+Serial: AMBA PL011 UART driver
+f8b00000.uart: ttyAMA0 at MMIO 0xf8b00000 (irq = 25, base_baud = 0) is a PL011 rev2
+console [ttyAMA0] enabled
+f8b02000.uart: ttyAMA1 at MMIO 0xf8b02000 (irq = 26, base_baud = 0) is a PL011 rev2
+f8b03000.uart: ttyAMA2 at MMIO 0xf8b03000 (irq = 27, base_baud = 0) is a PL011 rev2
+pl061_gpio f8b20000.gpio0: PL061 GPIO chip @0xf8b20000 registered
+pl061_gpio f8b21000.gpio1: PL061 GPIO chip @0xf8b21000 registered
+pl061_gpio f8b22000.gpio2: PL061 GPIO chip @0xf8b22000 registered
+pl061_gpio f8b23000.gpio3: PL061 GPIO chip @0xf8b23000 registered
+pl061_gpio f8b24000.gpio4: PL061 GPIO chip @0xf8b24000 registered
+pl061_gpio f8004000.gpio5: PL061 GPIO chip @0xf8004000 registered
+pl061_gpio f8b26000.gpio6: PL061 GPIO chip @0xf8b26000 registered
+pl061_gpio f8b27000.gpio7: PL061 GPIO chip @0xf8b27000 registered
+pl061_gpio f8b28000.gpio8: PL061 GPIO chip @0xf8b28000 registered
+pl061_gpio f8b29000.gpio9: PL061 GPIO chip @0xf8b29000 registered
+tee_agent_kernel_init: agent id 1253990808 has no init function
+hisilicon-pcie: probe of f0001000.pcie failed with error -1
+hisi_iommu_ptable_addr:phy 0x1e400000    size:0x400000
+hisi_iommu_err_rdaddr :phy 0x1ecc2000    size:0x200
+hisi_iommu_err_wraddr :phy 0x1ecc2200     size:0x200
+in hisi_iommu_domain_init start 
+in hisi_iommu_domain_init end 
+vgaarb: loaded
+SCSI subsystem initialized
+ssp-pl022 f8b1a000.spi: ARM PL022 driver, device ID: 0x00041022
+ssp-pl022 f8b1a000.spi: mapped registers from 0xf8b1a000 to f9b1a000
+spi_master spi0: will run message pump with realtime priority
+usbcore: registered new interface driver usbfs
+usbcore: registered new interface driver hub
+usbcore: registered new device driver usb
+media: Linux media interface: v0.10
+Linux video capture interface: v2.00
+Advanced Linux Sound Architecture Driver Initialized.
+Bluetooth: Core ver 2.21
+NET: Registered protocol family 31
+Bluetooth: HCI device and connection manager initialized
+Bluetooth: HCI socket layer initialized
+Bluetooth: L2CAP socket layer initialized
+Bluetooth: SCO socket layer initialized
+clocksource: Switched to clocksource hisp804
+NET: Registered protocol family 2
+TCP established hash table entries: 4096 (order: 2, 16384 bytes)
+TCP bind hash table entries: 4096 (order: 3, 32768 bytes)
+TCP: Hash tables configured (established 4096 bind 4096)
+UDP hash table entries: 256 (order: 1, 8192 bytes)
+UDP-Lite hash table entries: 256 (order: 1, 8192 bytes)
+NET: Registered protocol family 1
+RPC: Registered named UNIX socket transport module.
+RPC: Registered udp transport module.
+RPC: Registered tcp transport module.
+RPC: Registered tcp NFSv4.1 backchannel transport module.
+NetWinder Floating Point Emulator V0.97 (double precision)
+hw perfevents: enabled with armv7_cortex_a17 PMU driver, 7 counters available
+VFS: Disk quotas dquot_6.6.0
+VFS: Dquot-cache hash table entries: 1024 (order 0, 4096 bytes)
+squashfs: version 4.0 (2009/01/31) Phillip Lougher
+jffs2: version 2.2. (NAND) © 2001-2006 Red Hat, Inc.
+fuse init (API version 7.23)
+bounce: pool size: 64 pages
+Block layer SCSI generic (bsg) driver version 0.4 loaded (major 250)
+io scheduler noop registered
+io scheduler deadline registered (default)
+io scheduler cfq registered
+hiahci-phy: registered new sata phy driver
+Sec mmz start to init
+Sec mmz initialized.
+brd: module loaded
+loop: module loaded
+hifmc100: registerd new interface driver hifmc100.
+hifmc100: Found flash memory controller hifmc100.
+hifmc100: no found spi-nor device.
+hifmc100: no found nand device.
+hifmc100: no found spi-nand device.
+FEPHY:addr=2, la_am=0xe, ldo_am=0x3, r_tuning=0x18
+libphy: himii: probed
+hi_eth: attached port 0 PHY 2 to driver HiSilicon Festa v330
+/soc/ethernet@f9840000/ethernet_phy@0 has invalid PHY address=255
+PPP generic driver version 2.4.2
+PPP BSD Compression module registered
+PPP Deflate Compression module registered
+usbcore: registered new interface driver asix
+usbcore: registered new interface driver ax88179_178a
+usbcore: registered new interface driver cdc_ether
+usbcore: registered new interface driver dm9601
+usbcore: registered new interface driver net1080
+usbcore: registered new interface driver cdc_subset
+usbcore: registered new interface driver zaurus
+usbcore: registered new interface driver cdc_ncm
+ehci_hcd: USB 2.0 'Enhanced' Host Controller (EHCI) Driver
+ehci-pci: EHCI PCI platform driver
+ohci_hcd: USB 1.1 'Open' Host Controller (OHCI) Driver
+ohci-pci: OHCI PCI platform driver
+usbcore: registered new interface driver usb-storage
+usbcore: registered new interface driver usbserial
+usbcore: registered new interface driver usbserial_generic
+usbserial: USB Serial support registered for generic
+usbcore: registered new interface driver usb_debug
+usbserial: USB Serial support registered for debug
+usbcore: registered new interface driver option
+usbserial: USB Serial support registered for GSM modem (1-port)
+usbcore: registered new interface driver pl2303
+usbserial: USB Serial support registered for pl2303
+mousedev: PS/2 mouse device common for all mice
+usbcore: registered new interface driver xpad
+i2c /dev entries driver
+usbcore: registered new interface driver uvcvideo
+USB Video Class driver (1.1.1)
+sp805-wdt f8a2c000.watchdog: registration successful
+registered new interface driver himciV2.0_4.4.176_hi3798mv2x_20170401
+mmc0: MAN_BKOPS_EN bit is not set
+scan edges:2 p2f:6 f2p:1
+mix set temp-phase 3
+scan elemnts: startp:8 endp:125
+Tuning SampleClock. mix set phase:[04/07] ele:[02/16] 
+mmc0: new HS400 MMC card at address 0001
+mmcblk0: mmc0:0001 8GTF4R 7.28 GiB 
+mmcblk0boot0: mmc0:0001 8GTF4R partition 1 4.00 MiB
+mmcblk0boot1: mmc0:0001 8GTF4R partition 2 4.00 MiB
+mmcblk0rpmb: mmc0:0001 8GTF4R partition 3 512 KiB
+ mmcblk0: p1(boot) p2(bootargs) p3(baseparam) p4(pqparam) p5(logo) p6(deviceinfo) p7(softwareinfo) p8(loaderdb) p9(loaderdbbak) p10(loader) p11(loaderbak) p12(trustedcore) p13(kernel) p14(kernelbak) p15(browser) p16(rootfsbak) p17(configs) p18(sysflag1) p19(sysflag2) p20(otp_area) p21(Reserved) p22(tango) p23(mnt) p24(download) p25(cadata) p26(trustedcorebak) p27(securestore) p28(data) p29(usrdata) p30(others)
+f9c40000.himciv200.SD: eMMC/MMC/SD Device NOT detected!
+registered new interface driver himciV2.0_4.4.176_hi3798mv2x_20170401
+f9820000.himciv200.SD: eMMC/MMC/SD Device NOT detected!
+hidraw: raw HID events driver (C) Jiri Kosina
+usbcore: registered new interface driver usbhid
+usbhid: USB HID core driver
+ashmem: initialized
+usbcore: registered new interface driver snd-usb-audio
+oprofile: using timer interrupt.
+Netfilter messages via NETLINK v0.30.
+nfnl_acct: registering with nfnetlink.
+ip_tables: (C) 2000-2006 Netfilter Core Team
+arp_tables: (C) 2002 David S. Miller
+NET: Registered protocol family 10
+NET: Registered protocol family 17
+Bluetooth: RFCOMM TTY layer initialized
+Bluetooth: RFCOMM socket layer initialized
+Bluetooth: RFCOMM ver 1.11
+Bluetooth: BNEP (Ethernet Emulation) ver 1.3
+Bluetooth: BNEP filters: protocol multicast
+Bluetooth: BNEP socket layer initialized
+Bluetooth: HIDP (Human Interface Emulation) ver 1.2
+Bluetooth: HIDP socket layer initialized
+Registering SWP/SWPB emulation handler
+ALSA device list:
+  No soundcards found.
+Freeing unused kernel memory: 54332K
+This architecture does not have kernel memory protection.
+Mount the configs partition...
+e2fsck 1.42.13 (17-May-2015)
+/dev/mmcblk0p17: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+/dev/mmcblk0p17: 15/32768 fiEXT4-fs (mmcblk0p17): mounted filesystem with ordered data mode. Opts: (null)
+les (0.0% non-contiguous), 9790/131072 blocks
+Mount the configs partition successfully.
+###New CC:ED:DC:xx:xx:xx Old CC:ED:DC:xx:xx:xx
+###Run /etc/init.d/S41network start
+###Start condition,current configration==>
+4a4decbc36226ee1d185c1a53d301430  /configs/netcfg.ini
+ethmode=dynamic
+mask=0.0.0.0
+ipaddr=0.0.0.0
+dns1=0.0.0.0
+dns2=0.0.0.0
+gateway=0.0.0.0
+###Start network interfaces->mode: dynamic ...
+########################DHCP BEGIN############################################
+udhcpc: started, v1.30.1
+IPv6: ADDRCONF(NETDEV_UP): eth0: link is not ready
+udhcpc: sending discover
+hieth f9c30000.hieth eth0: Link is Up - 100Mbps/Full - flow control rx/tx
+IPv6: ADDRCONF(NETDEV_CHANGE): eth0: link becomes ready
+udhcpc: sending discover
+udhcpc: sending discover
+random: nonblocking pool is initialized
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+udhcpc: sending discover
+/usr/share/udhcpc/default.script: exec: line 7: /usr/share/udhcpc/default.leasefail: not found
+udhcpc: no lease, failing
+###DHCP Server failed:Reset all the network parameters to default zeros
+##############################################################################
+###Start network interfaces->mode: dynamic..done.
+Mount the browser partition...
+e2fsck 1.42.13 (17-May-2015)
+linux: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+linux: 1203/30720 files (0.0% non-contiguous), 39363/122880 blocks
+EXT4-fs (mmcblk0p15): mounted filesystem with ordered data mode. Opts: (null)
+Mount the browser partition successfully.
+e2fsck 1.42.13 (17-May-2015)
+linux: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+linux: 1234/16384 files (0.0% non-contiguous), 16456/65536 blocks
+EXT4-fs (mmcblk0p22): mounted filesystem with ordered data mode. Opts: (null)
+Mount the tango partition successfully.
+e2fsck 1.42.13 (17-May-2015)
+/dev/mmcblk0p23: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+/dev/mmcblk0p23: 144/32768 files (0.7% non-contiguous), 4511/131072 blocks
+EXT4-fs (mmcblk0p23): mounted filesystem with ordered data mode. Opts: (null)
+Mount the mnt partition successfully.
+e2fsck 1.42.13 (17-May-2015)
+/dev/mmcblk0p24: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+/dev/mmcblk0p24: 11/32768 files (0.0% non-contiguous), 6254/131072 blocks
+EXT4-fs (mmcblk0p24): mounted filesystem with ordered data mode. Opts: (null)
+Mount the download partition successfully.
+e2fsck 1.42.13 (17-May-2015)
+/dev/mmcblk0p27: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+EXT4-fs (mmcblk0p27): mounted filesystem with ordered data mode. Opts: (null)
+Pass 5: Checking group summary information
+/dev/mmcblk0p27: 20/5136 files (15.0% non-contiguous), 1882/20480 blocks
+Mount the securestore partition successfully.
+e2fsck 1.42.13 (17-May-2015)
+/dev/mmcblk0p28: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary inEXT4-fs (mmcblk0p28): mounted filesystem with ordered data mode. Opts: (null)
+formation
+/dev/mmcblk0p28: 11/16384 files (0.0% non-contiguous), 7460/65536 blocks
+Mount the data partition successfully.
+e2fsck 1.42.13 (17-May-2015)
+/dev/mmcblk0p29: recovering journal
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary informEXT4-fs (mmcblk0p29): mounted filesystem with ordered data mode. Opts: (null)
+ation
+/dev/mmcblk0p29: 12/16384 files (0.0% non-contiguous), 7463/65536 blocks
+Mount the usrdata partition successfully.
+4+0 records in
+4+0 records out
+4 bytes (4B) copied, 0.000574 seconds, 6.8KB/s
+The trustedcore image exist !!!
+Load hi_media.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:47:54])
+Load hi_mmz.ko success.		(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:47:56])
+virtual device initialization.
+Load hi_common.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:48:01])
+Load hi_pq.ko success.		(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:57])
+Load hi_cipher.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:50:50])
+Load hi_hdmi.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:01])
+Load hi_vou.ko success.     	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:54:33])
+Load hi_gpio.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:51:07])
+hi_gpio_i2c: unknown parameter 'i2cmode' ignored
+Load hi_gpioi2c.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:24])
+Load hi_i2c.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:25])
+Load hi_tde.ko success.		(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:53:28])
+load hi_otp.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:43])
+Load hi_demux.ko success. 	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:50:53])
+Load hi_adec.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:49:55])
+Load hi_vfmw.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:53:56])
+Load hi_vpss.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:55:13])
+Load hi_vdec.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:53:36])
+Load hi_adsp.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:49:56])
+Load hi_aiao.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:50:08])
+Load hi_pvr.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:53:21])
+Load hi_fb.ko success.		(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:18])
+misc hi_dbe: hi_dbe ready
+Load hi_ir.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:27])
+Load hi_jpegdec.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:33])
+Load hi_jpge.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:34])
+Load hi_png.ko success.		(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:51])
+load hi_advca.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:50:00])
+Load hi_venc.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:53:44])
+Load hi_aenc.ko success.  	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:50:07])
+Load hi_keyled.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:38])
+Load hi_sci.ko success.   	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:53:22])
+Load hi_vi.ko success.		(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:54:02])
+Load hi_pmoc.ko success.	(SDK_VERSION: [HiSTBLinuxV100R005C00SPC070_20190601] Build Time: [Nov 15 2021, 13:52:46])
+ehci-platform: EHCI generic platform driver
+ehci-platform f9890000.ehci: EHCI Host Controller
+ehci-platform f9890000.ehci: new USB bus registered, assigned bus number 1
+ehci-platform f9890000.ehci: irq 34, io mem 0xf9890000
+ehci-platform f9890000.ehci: USB 2.0 started, EHCI 1.00
+hub 1-0:1.0: USB hub found
+hub 1-0:1.0: 2 ports detected
+ohci-platform: OHCI generic platform driver
+ohci-platform f9880000.ohci: Generic Platform OHCI controller
+ohci-platform f9880000.ohci: new USB bus registered, assigned bus number 2
+ohci-platform f9880000.ohci: irq 35, io mem 0xf9880000
+hub 2-0:1.0: USB hub found
+hub 2-0:1.0: 2 ports detected
+xhci-hcd f98a0000.xhci: xHCI Host Controller
+xhci-hcd f98a0000.xhci: new USB bus registered, assigned bus number 3
+xhci-hcd f98a0000.xhci: hcc params 0x0220f06c hci version 0x100 quirks 0x00030010
+xhci-hcd f98a0000.xhci: irq 37, io mem 0xf98a0000
+hub 3-0:1.0: USB hub found
+hub 3-0:1.0: 1 port detected
+xhci-hcd f98a0000.xhci: xHCI Host Controller
+xhci-hcd f98a0000.xhci: new USB bus registered, assigned bus number 4
+usb usb4: We don't know the algorithms for LPM for this host, disabling LPM.
+hub 4-0:1.0: USB hub found
+hub 4-0:1.0: 1 port detected
+ahci: probe of f9900000.hiahci failed with error -1
+tntfs: loading out-of-tree module taints kernel.
+tntfs: module license 'Commercial. For support email ntfs-support@tuxera.com.' taints kernel.
+Disabling lock debugging due to kernel taint
+Tuxera NTFS driver 3017.7.4.6 [Flags: R/W MODULE].
+Built against headers 4.4.176_hi3798mv2x #1 SMP Tue Mar 19 12:00:31 CST 2019 arm
+Running on kernel 4.4.176_hi3798mv2x #3 SMP Mon Nov 15 14:23:13 CST 2021 armv7l
+Starting fusion driver v9.0.2
+  -> initializing shared area at c2514000
+fusion: unable to register major 250. Registered 248 instead
+CPU3: update max cpu_capacity 768
+/
+Run mtupgrade_restore 
+[ERROR-Unknow]: HI_UNF_IR_SetRepKeyTimeoutAttr[475]:prompt:u32TimeoutMs == 0, set to 108
+[mtupgarde_restore]Check button 0
+/etc/init.d/S90modules: line 1: sample_hdmi_rx: not found
+Get HDCP key fail
+5804+0 records in
+5804+0 records out
+5804 bytes (5.7KB) copied, 0.025294 seconds, 224.1KB/s
+baseparam is 1080i60 ...
+[DBG][main][167] InitializeContext success
+[DBG][main][187] OpenSession success
+[DBG][main][250] data in sharedbuf in:0x0xb6f4e000 value.a:0x1 count:44
+[DBG][main][257] InvokeCommand success
+ 9c f7 7a c3 ce 10 c 87 ce 8b 92 4f 4d 40 d0 b3 97 99 b3 bf 4f 2e 5c 63 33 71 5f e2 0 2b eb 70 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[DBG][main][167] InitializeContext success
+[DBG][main][187] OpenSession success
+[DBG][main][250] data in sharedbuf in:0x0xb6f76000 value.a:0x2 count:44
+[DBG][main][257] InvokeCommand success
+ f1 f9 c7 f1 50 5d d1 df 6b 1 fd 45 d9 cb cb d9 12 d3 9c 91 7c d6 fa 17 f 7 bf b7 f1 30 82 4a 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[DBG][main][167] InitializeContext success
+[DBG][main][187] OpenSession success
+[DBG][main][250] data in sharedbuf in:0x0xb6fb8000 value.a:0x3 count:44
+[DBG][main][257] InvokeCommand success
+ f 35 66 81 83 22 27 4f a6 9e f9 41 c0 d2 10 b6 e6 52 aa 13 ba a8 fc 41 2d 91 40 fe b2 33 12 c 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+Run check_for_update.sh .........
+Run powerkey 
+Run check_for_update_fpt.sh .........
+Compile file system used arm-histbv400-linux-
+
+(none) login: 
