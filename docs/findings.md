@@ -33,7 +33,19 @@ Không có `/etc/passwd` / `/etc/shadow` dạng plaintext trong bất kỳ parti
 Rootfs hệ điều hành (nơi chứa login của UART) nằm trong **initramfs bên trong kernel đã
 ký/mã hóa** → không rút ra bằng cách đọc filesystem. Đây là giới hạn cố hữu của box CA.
 
-## Quét toàn ảnh
-`tools/legacy/cred_scan.py` quét cả `emmc_full.img` tìm: khối PEM private key, `ssh-rsa`,
-hash `/etc/shadow` (`$1$/$5$/$6$/$y$`), và các cặp `password=/token=/secret=`. Kết quả đầy đủ
-ghi ra `emmc_dump/cred_scan.txt` (**local, bị gitignore** vì có thể chứa giá trị bí mật).
+## Quét toàn ảnh — kết quả
+`tools/legacy/cred_scan.py` quét toàn bộ `emmc_full.img` (7.28 GiB). **282 hit**, trong đó:
+
+| Loại | Số | Kết luận |
+|---|--:|---|
+| `PEM_CERT` | 259 | Bộ **CA gốc công khai** (`cacerts.pem` trong `browser` + `tango`) — **không** bí mật |
+| `PEM_PRIVKEY` | 2 | Chính là `usb_private_key.pem` (partition `tango`) đã nêu ở trên |
+| `WPA_PSK` | 4 | **Nhiễu** — là chuỗi cipher-suite OpenSSL (`PSK:!ECDSA+SHA1`…), **không** phải mật khẩu WiFi |
+| `PASSWORD_KV` | 15 | **Nhiễu** — `passwd: files` là `nsswitch.conf`; còn lại là rác nhị phân |
+| `TOKEN_KV` | 2 | 1 nhiễu (`Token: unrecognized`) + **1 api-key thật** trong `tango` (giá trị ở `cred_scan.txt` cục bộ, **không** đưa vào repo) |
+| `CRYPT_HASH` / `SHADOW` / `ROOT` / `SSH` | **0** | **Không có** hash `/etc/shadow` hay khóa SSH ở bất kỳ đâu dạng plaintext |
+
+➡️ **Xác nhận dứt khoát:** không có mật khẩu/hash đăng nhập dạng plaintext trong eMMC →
+login console UART **không lấy được** bằng đọc filesystem (nằm trong initramfs kernel mã hóa).
+
+Kết quả đầy đủ (kèm giá trị) ở `emmc_dump/cred_scan.txt` — **local, bị `.gitignore` chặn**.
