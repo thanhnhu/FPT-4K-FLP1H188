@@ -4,6 +4,8 @@ Quá trình **dump toàn bộ eMMC** của box FPT 4K model **FLP1H188** (chip H
 **Hi3798MV200** bản **CA** — secure boot khóa OTP) chỉ qua cổng **UART**, hoàn toàn
 **không ghi/không brick**, cùng bộ công cụ dump/restore và phân tích nội dung.
 
+> 📌 **Đang làm tới đâu & cách tiếp tục (phiên mới đọc trước):** [`PROGRESS.md`](PROGRESS.md).
+
 > ⚠️ **An toàn:** box này là bản **CA (secure boot đã fuse OTP)**. Ghi đè nhầm
 > bootloader = **hard-brick không cứu được bằng phần mềm**. Đọc kỹ mục
 > [Rủi ro brick & khôi phục](#rủi-ro-brick--khôi-phục) trước khi `restore`.
