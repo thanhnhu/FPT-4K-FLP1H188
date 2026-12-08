@@ -42,11 +42,18 @@ nod /dev/null 0666 0 0 c 1 3
 nod /dev/ttyAMA0 0600 0 0 c 204 64
 EOF
 
-# --- 3. board DTS into the tree --------------------------------------------
+# --- 3. board DTS + local kernel patches into the tree ---------------------
 D=$KT/arch/arm64/boot/dts/hisilicon
 cp "$REPO/boot/dts/$DTSNAME.dts" "$D/"
 grep -q "$DTSNAME.dtb" "$D/Makefile" || \
 	echo "dtb-\$(CONFIG_ARCH_HISI) += $DTSNAME.dtb" >> "$D/Makefile"
+for p in "$REPO"/boot/patches/linux-*.patch; do
+	if (cd "$KT" && patch -p1 -R -s -f --dry-run < "$p" > /dev/null 2>&1); then
+		echo "already applied: $(basename "$p")"
+	else
+		(cd "$KT" && patch -p1 -s -f < "$p") && echo "applied: $(basename "$p")"
+	fi
+done
 
 # --- 4. config: debug line (alldefconfig + 01 + 02-y + 03-debug + 04-debug) -
 CFG=$OUT/kernel.config
@@ -62,13 +69,36 @@ CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
 CONFIG_IP_PNP=y
 CONFIG_IP_PNP_DHCP=y
+CONFIG_PARTITION_ADVANCED=y
+CONFIG_CMDLINE_PARTITION=y
+CONFIG_MSDOS_PARTITION=y
+CONFIG_EFI_PARTITION=y
+CONFIG_MMC_BLOCK_MINORS=32
+CONFIG_EXT4_FS=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+CONFIG_SQUASHFS_ZLIB=y
+CONFIG_SQUASHFS_LZO=y
+CONFIG_SQUASHFS_LZ4=y
+CONFIG_SQUASHFS_ZSTD=y
+CONFIG_VFAT_FS=y
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_USB_STORAGE=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_DRM_CLIENT_DEFAULT_FBDEV=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
+CONFIG_FONT_8x16=y
+CONFIG_LOGO=y
 EOF
 cd $HB/lcfg
 KCONFIG_CONFIG=$CFG KDIR=$KT ./merge-layers.sh arm64 \
 	01-arch-arm64.txt 02-select-y.txt 03-debug-common.txt 04-debug-arm64.txt \
 	"$OUT/05-flp1h188-round2.txt" > "$OUT/merge.log" 2>&1 || { tail -40 "$OUT/merge.log"; exit 1; }
 for s in ARCH_HISI COMMON_CLK_HI3798MV200 SERIAL_AMBA_PL011_CONSOLE ARM_SP805_WATCHDOG \
-	HISTB_WATCHDOG HISI_FEMAC BLK_DEV_INITRD ARM_PSCI_FW DEVTMPFS RANDOMIZE_BASE INITRAMFS_SOURCE; do
+	HISTB_WATCHDOG HISI_FEMAC BLK_DEV_INITRD ARM_PSCI_FW DEVTMPFS RANDOMIZE_BASE INITRAMFS_SOURCE \
+	CMDLINE_PARTITION MMC_BLOCK_MINORS MMC_DW_HI3798MV200 EXT4_FS SQUASHFS; do
 	grep -E "^(# )?CONFIG_$s[= ]" "$CFG" || echo "MISSING CONFIG_$s"
 done
 

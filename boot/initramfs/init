@@ -1,5 +1,6 @@
 #!/bin/busybox sh
-# FLP1H188 round-2 initramfs: mount the API filesystems, report, give a shell.
+# FLP1H188 initramfs: mount the API filesystems, lock eMMC read-only, bring up
+# eth0, report, give a shell (UART + telnet).
 /bin/busybox --install -s /bin
 export PATH=/bin:/sbin
 mount -t proc proc /proc
@@ -9,34 +10,46 @@ mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /tmp
 mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
 
+# Safety first: nothing in this image may write the eMMC (CA part, bootloader
+# blocks [0, 0x53000) = hard brick). The mmc card is probed asynchronously and
+# may show up after /init starts, so wait for it, then force_ro every mmc block
+# device before anything else runs.
+i=0; while [ $i -lt 30 ] && [ ! -e /sys/block/mmcblk0 ]; do sleep 0.5; i=$((i+1)); done
+for f in /sys/block/mmcblk*/force_ro; do [ -e "$f" ] && echo 1 > "$f"; done
+
+# Diagnostics go to /dev/kmsg as well: printk reaches the polled earlycon
+# (keep_bootcon) even when the tty path is not working.
+k() { while IFS= read -r l; do echo "diag: $l" > /dev/kmsg; done; }
+
 echo
 echo "=== FLP1H188 mainline initramfs: $(uname -a)"
 echo "=== $(grep -c ^processor /proc/cpuinfo) CPU(s), $(grep MemTotal /proc/meminfo)"
 ip link set lo up
 
-# Diagnostics go to /dev/kmsg as well: printk reaches the polled earlycon
-# (keep_bootcon) even when the PL011 driver's IRQ-driven tty path is stuck.
-k() { while IFS= read -r l; do echo "diag: $l" > /dev/kmsg; done; }
-gic() {
-	for o in 0x000 0x004 0x080 0x084 0x088 0x08c 0x090 0x094 0x104 0x108 0x204 0x208 0x304 0x308 0x850; do
-		echo "GICD+$o = $(devmem $((0xf1001000 + o)) 32)"
-	done
-	for o in 0x000 0x004 0x008 0x014 0x018; do
-		echo "GICC+$o = $(devmem $((0xf1002000 + o)) 32)"
-	done
-	for o in 0x018 0x038 0x03c 0x040; do
-		echo "UART0+$o = $(devmem $((0xf8b00000 + o)) 32)"
-	done
-}
+# Network: static, same addressing as the fastboot tftp setup.
+IP=192.168.2.10/24 GW=192.168.2.1 SRV=192.168.2.6
+if ip link show eth0 > /dev/null 2>&1; then
+	ip link set eth0 up
+	ip addr add $IP dev eth0
+	ip route add default via $GW
+	i=0; while [ $i -lt 10 ] && ! grep -q 1 /sys/class/net/eth0/carrier 2>/dev/null; do sleep 1; i=$((i+1)); done
+	echo "eth0 carrier=$(cat /sys/class/net/eth0/carrier 2>/dev/null) after ${i}s" | k
+	ping -c 3 -W 2 $SRV 2>&1 | k
+	telnetd -l /bin/sh && echo "telnetd up on ${IP%/*}:23" | k
+else
+	echo "no eth0" | k
+fi
+
+cat /proc/partitions | k
+cat /sys/block/mmcblk0/device/name /sys/block/mmcblk0/device/date 2>&1 | k
+grep -H . /sys/block/mmcblk*/force_ro /sys/block/mmcblk*/ro 2>/dev/null | k
 cat /proc/interrupts | k
-gic | k
-sleep 2
-cat /proc/interrupts | k
-ls /sys/class/watchdog 2>&1 | k
 cat /sys/class/watchdog/watchdog*/identity /sys/class/watchdog/watchdog*/state 2>&1 | k
+for c in /sys/class/drm/card*-*; do [ -e "$c/status" ] && echo "$(basename $c): $(cat $c/status) $(cat $c/enabled 2>/dev/null) $(head -1 $c/modes 2>/dev/null)"; done 2>&1 | k
+ls /dev/fb* 2>&1 | k
+[ -c /dev/tty1 ] && printf '\n\n  FPT FLP1H188 - mainline %s\n  eth0 %s  (telnet)\n\n' "$(uname -r)" "${IP%/*}" > /dev/tty1
 echo "diag: done" > /dev/kmsg
-ip link 2>/dev/null | grep -E '^[0-9]+:'
-echo "=== shell on ttyAMA0 (sp805 watchdog is fed by the kernel)"
+echo "=== shell on ttyAMA0"
 
 while true; do
 	setsid cttyhack sh -l

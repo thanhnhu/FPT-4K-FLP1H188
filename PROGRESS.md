@@ -14,7 +14,9 @@
 | Repo + tooling (`emmctool.py` dump/restore) | ✅ Xong |
 | **Hướng 1 — Vòng 1: stage1 → TF-A BL31 (RAM)** | ✅ **PASS trên phần cứng** (2026-12-08) |
 | **Hướng 1 — Vòng 2: kernel → shell** | ✅ **PASS** (2026-12-08): mainline 7.4-rc5, 4 core, BusyBox shell |
-| **Hướng 1 — Vòng 3: ethernet / eMMC / rootfs** | ⏳ **CHƯA LÀM** (chỗ cần tiếp tục) |
+| **Hướng 1 — Vòng 3: ethernet / eMMC / watchdog** | ✅ **PASS** (2026-12-08): eth 90 Mbit/s, eMMC RO 44 MB/s, wdt, reboot |
+| **HDMI (VDP)** | ❌ Chưa ra hình — VDP đọc toàn 0 (xem vòng 3) |
+| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | ⏳ **CHƯA LÀM** (chỗ cần tiếp tục) |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
 nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắt/bật là về ROM gốc.
@@ -33,11 +35,10 @@ nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắ
 ---
 
 ## Trạng thái BOX hiện tại
-Sau vòng 2, box **đang chạy Linux mainline trong RAM** (shell trên UART). Vô hại.
-**Để dùng lại: rút điện, cắm lại, rồi bắt `fastboot#`** (xem bước dưới).
+**Đang TREO CỨNG** (thí nghiệm xoá `CRG54` bit30 làm khoá bus; watchdog không cứu được vì
+nằm trên cùng bus). **Phải rút/cắm điện** rồi bắt `fastboot#` (bước dưới). Vô hại (RAM only).
 
 ---
-
 ## Cách trở lại `fastboot#` (bắt đầu mọi vòng test)
 UART = **COM6 @ 115200** (adapter CH341; trước đây là COM7 — số COM đổi theo cổng USB, kiểm bằng
 `python -m serial.tools.list_ports`; mọi lệnh dưới thêm `--port COM6`).
@@ -46,7 +47,11 @@ Server/laptop Wi-Fi = **192.168.2.6**, box = **192.168.2.10**.
 2. Nạp U-Boot cộng đồng vào RAM (~90 s XMODEM):
    `python tools/emmctool.py --port COM6 bootstrap --fastboot firmware/fastboot-hi3798mv2dma-64.bin`
    → tới dấu nhắc `fastboot#`.
-3. Boot kernel (vòng 2): `python tools/emmctool.py --port COM6 kboot --watch 120 --cmd "uname -a"`
+3. Boot kernel: `python tools/emmctool.py --port COM6 kboot --watch 60`
+4. Điều khiển qua mạng (nhanh hơn UART): `python tools/boxsh.py "uname -a" "cat /proc/partitions"`
+   (telnet 192.168.2.10:23, không mật khẩu — chỉ LAN).
+5. **Khởi động lại KHÔNG cần rút điện** (khi box còn sống): bật `catch` rồi gửi `reboot -f` qua
+   telnet → PSCI SYSTEM_RESET → box reset → bắt được miniboot. Chỉ treo cứng mới phải rút điện.
 
 ---
 
@@ -81,15 +86,31 @@ Artifacts (`boot/build/`, gitignored, tái tạo bằng `boot/scripts/build-roun
 `Image` (14.6MB, initramfs nhúng), `hi3798mv200-fpt-flp1h188-psci.dtb`, `blob.bin` (106KB,
 mang DTB board), `bl31.bin` (đã vá GIC), `kernel.config`.
 
-## ⏳ VÒNG 3 — việc tiếp theo
-1. **Ethernet:** `hisi_femac` probe **treo cứng** (đang `status="disabled"` trong DTS). Thử: thêm
-   `hisilicon,perictrl = <&perictrl>` (như EC6109U), soi reset `CRG 0x388 bit4` (FEPHY), đọc thử
-   các thanh ghi femac/CRG bằng `devmem` từ shell trước khi bật driver.
-2. **eMMC đọc-only:** bật `&emmc` (tham số EC6109U: 50 MHz, bus 8bit, không HS400), kiểm
-   `blkdevparts` → thấy phân vùng; **không ghi**.
-3. **Watchdog:** `watchdog0` = HiSilicon STB WDT báo `inactive`, box không reset sau 170 s →
-   xác minh SP805 stage1 có chạy thật.
-4. Sau đó: USB (EHCI/OHCI/xHCI — xem patch 0003 EC6109U), rootfs Debian/Armbian từ USB/eMMC.
+## ✅ Vòng 3 ĐÃ LÀM (2026-12-08) — ethernet / eMMC / watchdog
+Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
+- **Ethernet OK**: `hisi_femac` + FEPHY addr 2, link 100M/Full, **≈90 Mbit/s** (wget 15 MB/1.37 s).
+  "Treo" ở vòng 2 thật ra là do chưa có ngắt timer (PHY reset ngủ 520 ms mãi không dậy).
+  `/init` đặt IP tĩnh 192.168.2.10/24 và mở `telnetd`.
+- **eMMC đọc-only OK**: 50 MHz SDR 8-bit, **≈44 MB/s**, đủ 30 phân vùng qua `blkdevparts=`;
+  `/init` chờ `mmcblk0` rồi `force_ro=1` (đã kiểm `ro=1`). md5 trùng dump ở `bootargs`, `kernel`,
+  `rootfsbak`; chỉ khác trong `configs` (p17, ROM gốc tự ghi) ⇒ đọc chính xác.
+- **Watchdog OK**: SP805 stage1 bật thật sự chạy (box reset sau ~340 s = 2×170 s). Vá driver
+  `boot/patches/linux-0001-watchdog-histb-adopt-a-running-counter.patch` để kernel nhận và ping.
+- **reboot OK** qua PSCI SYSTEM_RESET.
+- **HDMI chưa được**: VDP probe/bind, DRM ép HDMI-A-1 1280x720, nhưng toàn bộ thanh ghi VDP đọc 0
+  (`vblank wait timed out`). `CRG54`=0x400d0019 (bit30 VOU_SRST_REQ bật bởi driver); xoá bit30 khi
+  HD domain đang có clock ⇒ **treo bus** (giống mô tả MV200H trong driver, khác EC6109U).
+  Chuỗi của ta không có ai khởi tạo hiển thị trước kernel (logo chỉ có khi loader gốc chạy).
+  Đang `disabled` trong DTS.
+
+## ⏳ VÒNG 4 — việc tiếp theo
+1. **Rootfs thật**: USB (EHCI/OHCI/xHCI — DTS EC6109U có `usb2_phy1` + `hisilicon,mv200-setup`,
+   cần patch 0003 EC6109U) → boot Debian/Armbian arm64 rootfs từ USB, `root=` qua bootargs.
+2. **HDMI** (tuỳ chọn, khó): thử đúng thứ tự EC6109U (xoá bit30 TRƯỚC khi bật clock HD / pixel),
+   đo `md.l 0xf8a220d8`/`0xf8cc0000` ở `fastboot#` khi KHÔNG ngắt miniboot sớm (để loader dựng
+   logo) rồi so; hoặc simple-framebuffer trên logo của loader. Kiểm hình: HDMI → capture card
+   "USB Video" trên laptop, chụp bằng OpenCV (đóng app Camera trước).
+3. Cân nhắc boot không cần UART: hiện mỗi lần vẫn phải `catch`+`bootstrap` qua COM6.
 
 ---
 ## Môi trường build (WSL Debian 13 — còn nguyên)
@@ -144,12 +165,19 @@ mang DTB board), `bl31.bin` (đã vá GIC), `kernel.config`.
   lúc chuyển sang console PL011 thật (printk qua kthread) và không biết treo ở đâu. Thêm
   `initcall_debug` để chỉ ra driver thủ phạm; ghi chẩn đoán userspace ra `/dev/kmsg`.
 - Box CA: GIC cần EL3 mở Group 1 + `GICC_PMR` (xem vá TF-A ở trên).
+- **Treo bus (MMIO kẹt) thì watchdog không reset được** → chỉ rút điện mới gỡ. Đừng thử `devmem`
+  vào khối chưa chắc (VDP/CRG54 bit30) khi không có người ở cạnh box.
+- `force_ro` phải đặt SAU khi `mmcblk0` xuất hiện (mmc probe async, có thể muộn hơn `/init`).
+- Lệnh dài qua telnet bị line-editor busybox ngắt dòng khi echo → `boxsh.py` bọc output bằng
+  marker riêng, không parse phần echo.
+- `boot/patches/linux-*.patch` được `build-round2.sh` tự áp (idempotent); patch nào không áp được
+  sẽ làm build dừng.
 
 ---
 
 ## Lịch sử commit
 `git log --oneline` trong repo. Mốc chính: Initial (tooling/dump) → research → boot-chain
-artifacts → VONG 1 PASSED → **VONG 2 PASSED** (kernel mainline → shell).
+artifacts → VONG 1 PASSED → VONG 2 PASSED (kernel → shell) → **VONG 3 PASSED** (eth/eMMC/wdt).
 
 ## Memory (tự nạp ở phiên sau của project này)
 `tvbox-armbian-h1-boot-chain`, `hi3798mv200-ca-emmc-dump-method`, `fpt-flp1h188-box-identity`

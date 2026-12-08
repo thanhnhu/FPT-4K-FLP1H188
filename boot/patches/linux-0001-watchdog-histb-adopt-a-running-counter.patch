@@ -1,0 +1,25 @@
+--- a/drivers/watchdog/histb_wdt.c	2026-12-08 06:36:17.632910757 +0000
++++ b/drivers/watchdog/histb_wdt.c	2026-12-08 06:36:17.634272307 +0000
+@@ -233,6 +233,22 @@
+ 	watchdog_init_timeout(&wdt->wdd, 0, dev);
+ 	histb_wdt_set_timeout(&wdt->wdd, wdt->wdd.timeout);
+ 
++	/*
++	 * A boot stage may have left the counter running (histb-stage1 arms it
++	 * as a boot-alive timer). Adopt it: re-arm with our timeout and let the
++	 * watchdog core keep it fed until userspace opens the device, instead
++	 * of the board resetting on the second underflow.
++	 */
++	if (readl_relaxed(wdt->base + HISTB_WDT_CONTROL) & HISTB_WDT_INT_ENABLE) {
++		res = clk_enable(wdt->clk);
++		if (res)
++			return dev_err_probe(dev, res, "Failed to enable clock\n");
++		histb_wdt_arm(wdt, wdt->load_val);
++		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
++		dev_info(dev, "running at probe, adopted (timeout %us)\n",
++			 wdt->wdd.timeout);
++	}
++
+ 	watchdog_stop_on_reboot(&wdt->wdd);
+ 	platform_set_drvdata(pdev, wdt);
+ 

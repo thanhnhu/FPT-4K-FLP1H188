@@ -4,11 +4,11 @@
  * PSCI-chain variant: vendor fastboot `go` -> histb-stage1 -> TF-A BL31
  * (RESET_TO_BL31) -> this kernel, everything loaded to RAM, nothing on flash.
  *
- * Round-2 (first kernel) posture, deliberately conservative:
+ * Round-3 posture:
  *   - memory stops at 937 MiB like the stock kernel's mem=937M: this is a CA
  *     part and 0x3a900000.. holds the vendor secure OS (secureos_load_addr
  *     0x3d400000); whether the TZASC still guards it on this path is unknown.
- *   - eMMC/SD are left disabled so the kernel cannot touch flash at all.
+ *   - eMMC enabled for READ-ONLY inspection (see &emmc), SD left disabled.
  *   - wdg0 stays enabled: stage1 armed the SP805 for 170 s and the sp805
  *     driver keeps it fed (WDOG_HW_RUNNING) until userspace takes over.
  *   - Ethernet: internal FEPHY at MDIO address 2 (stock log: "attached port 0
@@ -25,12 +25,14 @@
 
 	aliases {
 		serial0 = &uart0;
+		mmc0 = &emmc;
 		ethernet0 = &femac;
 	};
 
 	chosen {
 		stdout-path = "serial0:115200n8";
-		bootargs = "keep_bootcon earlycon=pl011,0xf8b00000 console=ttyAMA0,115200 loglevel=7 nokaslr panic=15 clk_ignore_unused rdinit=/init";
+		/* blkdevparts: the stock layout (logs/uart_boot_full.log), mmcblk0 has no partition table. */
+		bootargs = "keep_bootcon earlycon=pl011,0xf8b00000 console=ttyAMA0,115200 loglevel=7 nokaslr panic=15 clk_ignore_unused rdinit=/init blkdevparts=mmcblk0:1M(boot),1M(bootargs),4M(baseparam),4M(pqparam),4M(logo),4M(deviceinfo),4M(softwareinfo),4M(loaderdb),4M(loaderdbbak),64M(loader),64M(loaderbak),8M(trustedcore),64M(kernel),64M(kernelbak),480M(browser),480M(rootfsbak),128M(configs),4M(sysflag1),4M(sysflag2),4M(otp_area),64M(Reserved),256M(tango),512M(mnt),512M(download),8M(cadata),10M(trustedcorebak),20M(securestore),64M(data),64M(usrdata),-(others)";
 	};
 
 	memory@0 {
@@ -44,7 +46,38 @@
 			reg = <0x0 0x02001000 0x0 0x00014000>;
 			no-map;
 		};
+
+		/*
+		 * Low reusable CMA pool for the display surfaces, as on the
+		 * Skyworth PSCI board file: "reusable" makes it a CMA area (a
+		 * plain dma pool fails the VDP bind with -EINVAL).
+		 */
+		display_pool: display-pool@1000000 {
+			compatible = "shared-dma-pool";
+			reusable;
+			reg = <0x0 0x01000000 0x0 0x01000000>;
+		};
 	};
+};
+
+/*
+ * HDMI out: VDP4 channel + on-chip transmitter -- NOT WORKING YET, kept off.
+ * Round 3 (2026-12-08): with both enabled and video=HDMI-A-1:1280x720@60e the
+ * DRM device binds and forces the connector on, but the whole VDP register
+ * file reads 0 ("vblank wait timed out"). PERI_CRG54 reads 0x400d0019 (the
+ * driver raises CRG54_VOU_SRST_REQ, bit 30); clearing that bit from userspace
+ * (devmem) with the HD domain clocked hard-locked the bus -- the MV200H
+ * behaviour the driver documents, not the EC6109U one. Nothing in this chain
+ * initialises the display before the kernel (the logo only appears when the
+ * stock loader runs, i.e. when miniboot is not interrupted).
+ */
+&vdp {
+	memory-region = <&display_pool>;
+	status = "disabled";
+};
+
+&hdmi {
+	status = "disabled";
 };
 
 &fephy {
@@ -53,13 +86,28 @@
 
 &femac {
 	/*
-	 * Round 2 (2026-12-08): hisi_femac_driver_init's probe hard-hangs the
-	 * bus on this box (initcall_debug: last line "calling
-	 * hisi_femac_driver_init", no panic, no output for 140 s). Kept off
-	 * until it is investigated (CRG 0x388 FEPHY reset / perictrl / TZPC).
+	 * Round 2 saw its probe "hang", but that was before BL31 opened the GIC:
+	 * the PHY reset sequence sleeps (10 + 10 + 500 ms) and with no timer
+	 * interrupt those sleeps never returned.
 	 */
-	status = "disabled";
-	local-mac-address = [00 11 22 33 44 55];
+	status = "okay";
+	local-mac-address = [02 11 22 33 44 55];
+};
+
+/*
+ * eMMC (8 GiB "8GTF4R", eMMC 5.1). Conservative SDR 50 MHz, 8 bit: no
+ * HS200/HS400 (the stock loader runs HS400 at 1.8 V, not needed to read).
+ * Read-only use: /init sets force_ro on every mmcblk node; NEVER write
+ * blocks [0, 0x53000) (boot..trustedcore) -- hard brick on this CA part.
+ */
+&emmc {
+	fifo-depth = <256>;
+	clock-frequency = <50000000>;
+	max-frequency = <50000000>;
+	bus-width = <8>;
+	cap-mmc-highspeed;
+	non-removable;
+	status = "okay";
 };
 
 &gpio0 {

@@ -95,7 +95,8 @@ wsl -d Debian -u root -- bash /mnt/d/.../boot/scripts/build-round2.sh
   (`alldefconfig` + `01-arch-arm64` + `02-select-y` + `03-debug-common` + `04-debug-arm64`) +
   lớp riêng (initramfs embedded, nokaslr, IKCONFIG).
 - DTS board: [`dts/hi3798mv200-fpt-flp1h188-psci.dts`](dts/hi3798mv200-fpt-flp1h188-psci.dts)
-  (RAM 937 MiB như `mem=937M` gốc, reserve BL31, eMMC/SD **tắt**, femac **tắt**, wdg0 bật).
+  (RAM 937 MiB như `mem=937M` gốc, reserve BL31, wdg0 bật; vòng 2 tắt eMMC/femac — từ vòng 3
+  bật femac + eMMC đọc-only, VDP/HDMI/SD vẫn tắt).
 - Initramfs: busybox-static arm64 + [`initramfs/init`](initramfs/init) (in chẩn đoán GIC/IRQ ra
   `/dev/kmsg` rồi mở shell).
 - `blob.bin` build lại với DTB board (stage1 đặt DTB ở 0x02016000).
@@ -114,15 +115,40 @@ Triệu chứng: treo ở `smp: Bringing up secondary CPUs ...` (chờ completio
 boot, IGROUPR0 banked cho từng core) và `GICC_PMR = 0xff` cho từng core (cold boot +
 `pwr_domain_on_finish`). Còn lại để kernel tự lập trình.
 
-### Còn mở (vòng 3)
-- **`hisi_femac` probe treo cứng bus** (initcall_debug: dừng ở `hisi_femac_driver_init`). Nghi
-  reset FEPHY `CRG 0x388`, thiếu `hisilicon,perictrl` (EC6109U có), hoặc TZPC chặn trên chip CA.
-- eMMC (`&emmc`) chưa bật — chỉ đọc trước, tuyệt đối không ghi `[0, 0x53000)`.
-- Watchdog `HiSilicon STB Watchdog` báo `inactive` dù stage1 đã arm SP805 170 s, và box
-  **không** reset sau 220 s → kiểm lại SP805 thực sự có chạy không trước khi tin vào nó.
-- Bootargs DTS có `keep_bootcon` (giữ earlycon polled để debug) → log kernel in 2 lần; bỏ đi
-  khi không còn cần.
+## ✅ Vòng 3 — ethernet / eMMC / watchdog: ĐÃ PASS (2026-12-08)
+Cùng lệnh `kboot`; kernel/DTS/init hiện tại (`build-round2.sh`). Transcript:
+[`../logs/round3_kboot.txt`](../logs/round3_kboot.txt), [`../logs/round3_hdmi.txt`](../logs/round3_hdmi.txt).
 
+| Khối | Kết quả | Ghi chú |
+|---|---|---|
+| Ethernet `hisi_femac` | ✅ 100M/Full, ≈90 Mbit/s | FEPHY MDIO addr 2 (`&fephy reg=<2>`), MAC `02:11:22:33:44:55` |
+| eMMC `dw_mmc` | ✅ đọc-only, ≈44 MB/s | SDR 50 MHz 8-bit; `blkdevparts=` (30 p); `/init` chờ `mmcblk0` rồi `force_ro=1` |
+| Watchdog `histb-wdt` | ✅ | [`patches/linux-0001-...`](patches/linux-0001-watchdog-histb-adopt-a-running-counter.patch): nhận counter stage1 đang chạy |
+| `reboot` | ✅ | PSCI SYSTEM_RESET (BL31 dùng wdg0) |
+| HDMI `histb-vdp`+`histb-hdmi` | ❌ | VDP đọc toàn 0 → `disabled` |
+
+**Femac "treo" ở vòng 2 là ảo:** probe reset PHY bằng `usleep_range`/`msleep` (10+10+500 ms); khi
+chưa vá GIC thì không có tick nên ngủ mãi. Sau vá GIC driver chạy ngay, không cần sửa gì.
+
+**Toàn vẹn eMMC:** md5 đọc từ mainline trùng dump ở `bootargs` (p2), `kernel` (p13), 256 MiB trong
+`rootfsbak`; các MiB khác (1254/1258/1263/1264) đều nằm trong `configs` (p17, bắt đầu đúng 1254M)
+— ROM gốc tự ghi khi chạy ⇒ không phải lỗi đọc.
+
+**Watchdog:** SP805 do stage1 bật (170 s) chạy thật: driver gốc không biết nên không ping ⇒
+box reset sau ≈2×170 s (lần 1 ngắt, lần 2 reset). Patch đọc `WDT_CONTROL`, nếu đang chạy thì
+re-arm theo timeout của driver (60 s) và đặt `WDOG_HW_RUNNING` ⇒ watchdog core tự ping.
+Lưu ý: khi **treo bus** (truy cập MMIO kẹt) watchdog **không** reset được box — phải rút điện.
+
+**HDMI (chưa xong):** bật `&vdp`+`&hdmi` (+ `display_pool`, `video=HDMI-A-1:1280x720@60e`, fbcon)
+thì DRM bind và ép connector lên, nhưng mọi thanh ghi VDP đọc 0 ⇒ `vblank wait timed out`.
+`PERI_CRG54 (0xf8a220d8)=0x400d0019`: driver bật bit30 `VOU_SRST_REQ`. Xoá bit30 bằng `devmem`
+khi HD domain đang có clock ⇒ **treo bus** (đúng như comment driver đo trên MV200H; khác kết quả
+EC6109U — họ xoá trong driver theo thứ tự khác và có loader đã dựng hình trước). Trên chuỗi
+của ta, miniboot bị ngắt sớm nên **không ai khởi tạo hiển thị** trước kernel (logo FPT chỉ có
+khi để loader gốc chạy). Patch EC6109U `0001-drm-histb-vdp-clear-CRG54...` không áp được vào cây này.
+
+**Công cụ mới:** [`../tools/boxsh.py`](../tools/boxsh.py) chạy lệnh qua telnet;
+`emmctool kboot`. Khởi động lại không cần rút điện: `catch` + `reboot -f` qua telnet.
 ## An toàn
 Tất cả trong RAM, dùng `go`, **không `mmc write`**, **không `saveenv`**. Mất điện là về ROM gốc.
 Nếu cần khôi phục bất cứ thứ gì: `emmctool.py restore --image emmc_full.img`.
