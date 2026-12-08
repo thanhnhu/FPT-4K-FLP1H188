@@ -16,6 +16,7 @@
 | **Hướng 1 — Vòng 2: kernel → shell** | ✅ **PASS** (2026-12-08): mainline 7.4-rc5, 4 core, BusyBox shell |
 | **Hướng 1 — Vòng 3: ethernet / eMMC / watchdog** | ✅ **PASS** (2026-12-08): eth 90 Mbit/s, eMMC RO 44 MB/s, wdt, reboot |
 | **HDMI (VDP)** | ❌ Chưa ra hình — VDP đọc toàn 0 (xem vòng 3) |
+| **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
 | **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | ⏳ **CHƯA LÀM** (chỗ cần tiếp tục) |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
@@ -27,7 +28,9 @@ nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắ
 - Box là **Hi3798MV200 CA** (secure boot fuse OTP). **Ghi hỏng bootloader = hard-brick không cứu
   được bằng phần mềm.** TUYỆT ĐỐI không `mmc write` vào block `[0, 0x53000)` (boot/loader/
   loaderbak/trustedcore). `emmctool.py restore` đã khóa vùng này theo mặc định.
-- Mọi việc Hướng 1 đều **RAM-only** (`go`, không `saveenv`, không `mmc write`) ⇒ an toàn.
+- Hướng 1 chạy trong RAM (`go`). **Ngoại lệ duy nhất đã làm:** `fptbox install` ghi chuỗi boot
+  (~18 MB) vào phân vùng **`Reserved`** (p21, block `0x2B9000`, rỗng trong dump, ngoài vùng
+  bootloader) — có đọc lại xác minh từng byte; ROM gốc vẫn boot bình thường.
 - Lỡ hỏng gì (vùng non-bootloader): khôi phục bằng `emmctool.py restore --image emmc_full.img`.
 - Dump gốc: `D:\Softwares\Why\Tv Box\FPT FLP1H188 (Hi3798MV200)\emmc_dump\emmc_full.img`
   (ngoài repo). SHA256 `ac0f665df77399156c8745dba49862f9eec4c021dd8c19542075d88266009ebf`.
@@ -35,8 +38,35 @@ nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắ
 ---
 
 ## Trạng thái BOX hiện tại
-**Đang TREO CỨNG** (thí nghiệm xoá `CRG54` bit30 làm khoá bus; watchdog không cứu được vì
-nằm trên cùng bus). **Phải rút/cắm điện** rồi bắt `fastboot#` (bước dưới). Vô hại (RAM only).
+Đang chạy Linux mainline (boot từ eMMC `Reserved` qua miniboot). Telnet `192.168.2.10`.
+Muốn làm gì tiếp: `python tools/fptbox.py` (menu) — tool tự reboot box từ xa.
+
+---
+
+## ⭐ Tool chính: `tools/fptbox.py` (menu tiếng Việt, hoặc gọi lệnh con)
+| Lệnh | Việc |
+|---|---|
+| `status` | cổng COM (tự dò CH34x), box đang ở đâu (miniboot/fastboot/linux/stock-rom), file build |
+| `catch` | về `miniboot#` **từ xa**: `reset` (nếu ở U-Boot) / `reboot -f` qua telnet (Linux mainline) / **SysRq BREAK+b qua UART** (ROM gốc hoặc Linux); rút điện chỉ khi treo cứng |
+| `fastboot` | miniboot → XMODEM U-Boot cộng đồng → `fastboot#` (~90 s) |
+| `ram-boot` | fastboot → tftp blob/bl31/Image → `go` (không ghi flash) |
+| `install` | fastboot → ghi chuỗi boot vào **`Reserved`** + đọc lại so từng byte; manifest `boot/build/emmc-install.json` |
+| `emmc-boot` | **thẳng từ miniboot**: `mmc read`×3 → `md` kiểm word đầu → `mw` ETH fixup → `go` (~15 s); `--via-fastboot` nếu cần |
+| `dump` / `restore` | theo tên phân vùng / khoảng block / toàn bộ; restore từ chối vùng bootloader |
+| `probe` | dò lệnh miniboot (chỉ đọc) → `logs/miniboot_probe.txt` |
+| `shell` | chạy lệnh trên box qua telnet |
+Thêm `--auto` để tool tự đi tới prompt cần (catch → fastboot).
+
+**Miniboot (đã dò):** có `mmc read/write` (block **thập phân**), `md` (độ dài **byte**, chia hết 4),
+`mw`, `setenv`, `go`, `usb`, `loadx`, `reset`, `bootm` (ép ADVCA). **Không** có `help`, `tftp`,
+`crc32`, `cmp`, `fatload`; env **không có `bootcmd`** ⇒ không thể tự boot chuỗi của ta khi cắm
+điện — **UART vẫn bắt buộc** mỗi lần boot (chỉ còn Ctrl+C + vài lệnh, ~15 s).
+
+**ETH fixup khi boot từ miniboot:** miniboot không khởi tạo FEPHY (PHY ở MDIO addr 1, clock
+tắt) ⇒ kernel thấy `phy_id=0`, `ip link set eth0 up` treo 1 CPU. `fptbox` ghi lại 4 thanh ghi mà
+fastboot để lại (`logs/crg_perictrl_mini_vs_fast.json`, `boot/scripts/snap_regs.py`):
+CRG `0xd0=0x3`, `0x118=0x420001`, `0x388=0x1`, perictrl `0x118=0x3000002` (FEPHY addr 2).
+Việc sau: đưa vào kernel/BL31 để khỏi phụ thuộc tool.
 
 ---
 ## Cách trở lại `fastboot#` (bắt đầu mọi vòng test)
@@ -165,6 +195,8 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
   lúc chuyển sang console PL011 thật (printk qua kthread) và không biết treo ở đâu. Thêm
   `initcall_debug` để chỉ ra driver thủ phạm; ghi chẩn đoán userspace ra `/dev/kmsg`.
 - Box CA: GIC cần EL3 mở Group 1 + `GICC_PMR` (xem vá TF-A ở trên).
+- Fastboot in `N blocks written: OK` (không phải `write: OK`) — đã sửa trong emmctool/fptbox.
+- **Đừng đưa `reset` vào danh sách lệnh dò** ở miniboot: nó reboot ngay (đã lỡ một lần, vô hại).
 - **Treo bus (MMIO kẹt) thì watchdog không reset được** → chỉ rút điện mới gỡ. Đừng thử `devmem`
   vào khối chưa chắc (VDP/CRG54 bit30) khi không có người ở cạnh box.
 - `force_ro` phải đặt SAU khi `mmcblk0` xuất hiện (mmc probe async, có thể muộn hơn `/init`).

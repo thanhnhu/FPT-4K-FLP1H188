@@ -392,8 +392,9 @@ def do_restore(a):
         for attempt in range(3):
             box.cmd("tftp 0x%x restore.bin"%BUF_ADDR, 3, until="Bytes transferred", maxw=240)
             if not tftp.last_sent_ok: box.abort_tftp(); continue
-            r = box.cmd("mmc write 0 0x%x 0x%x 0x%x"%(BUF_ADDR,blk,cnt), 2, until="write: OK", maxw=60)
-            if "write: OK" in r: ok=True; break
+            # this U-Boot answers "N blocks written: OK"
+            r = box.cmd("mmc write 0 0x%x 0x%x 0x%x"%(BUF_ADDR,blk,cnt), 2, until="written: OK", maxw=60)
+            if "written: OK" in r: ok=True; break
             box.abort_tftp()
         if not ok:
             print("FAILED write blk=0x%x - stopping"%blk, flush=True); break

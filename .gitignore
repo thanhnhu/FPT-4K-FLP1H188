@@ -30,3 +30,7 @@ boot/build/
 *.dtb
 blob.bin
 bl31.bin
+
+# fptbox dumps (partition images may contain device secrets)
+dumps/
+
