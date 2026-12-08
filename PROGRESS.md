@@ -18,7 +18,7 @@
 | **HDMI (VDP)** | ❌ Chưa ra hình — cần viết driver VDP cho MV200 (xem "Màn hình đen") |
 | **GitHub Actions → Release boot kit** | ✅ [v0.1.0](https://github.com/thanhnhu/FPT-4K-FLP1H188/releases/tag/v0.1.0) (CI ~8 phút); gói tải từ Release đã boot trên box |
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
-| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | 🔄 **ĐANG LÀM** — USB2 host đã bật trong DTS/DTB, kernel đã sẵn driver; chờ boot box + cắm USB để verify enumeration |
+| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | 🔄 **ĐANG LÀM** — ✅ USB2 host verify TRÊN PHẦN CỨNG (PHY+EHCI+OHCI probe); ⚠️ phát hiện reset ~58s do init treo sớm (không liên tục) chặn bước mount rootfs |
 | &nbsp;&nbsp;↳ write-guard vùng boot ký (kernel) | ✅ (commit `3bafeb7`) chặn mọi write/erase xuống LBA < `0x53000` + boot-partition |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
@@ -170,13 +170,34 @@ mô tả đủ node (`usb2_phy1`@9865000, `ohci`@9880000, `ehci`@9890000; USB3 `
 lại kernel. DTB đã verify 3 node "okay". USB3 (dwc3/combphy) để sau: Image chưa bật `USB_DWC3` /
 `PHY_HISTB_COMBPHY`, cần build lại kernel.
 
+**✅ USB2 host verify trên phần cứng (2026-12-08, `logs/fptbox_uart.log` boot `go` ~dòng 6042):**
+```
+hisi-inno-phy f9865000.usb-phy: Support 2 ports in maximum   <- PHY USB2 (usb2_phy1) probe
+ehci-platform f9890000.usb: EHCI Host Controller ... new USB bus registered, bus number 2
+ohci-platform f9880000.usb: Generic Platform OHCI ... new USB bus registered, bus number 1
+histb-wdt f8a2c000.watchdog: running at probe, adopted (timeout 60s)
+```
+Cả PHY + EHCI + OHCI đều lên (chưa cắm stick nên chưa có `/dev/sda`, nhưng chuỗi clock/reset/PHY/host
+OK). DTS-only change chạy đúng trên phần cứng. Stock FW 4.4 cũng xác nhận topology: ehci/ohci 2 cổng
+trên usb2_phy1 + xhci (dwc3) riêng.
+
+**⚠️ BLOCKER mới — reset ~58s do init treo sớm (KHÔNG liên tục):**
+Lần boot mới nhất: kernel probe xong USB ở `[1.3s]` rồi **im 57s** → `[58.3s] crng init done` → watchdog
+60s nổ → reset → miniboot autoboot stock. Init **chưa in cả banner** (`=== FLP1H188 mainline initramfs`)
+⇒ treo ở init dòng 4–24 (trước `echo banner`), nghi liên quan chờ entropy/crng hoặc mmc async. Nhưng
+**không liên tục**: lần boot trước trong cùng log (cùng Image #6) vào tới shell `~ #` bình thường (~16s).
+USB **không** phải thủ phạm (probe xong init mới treo). Init (`boot/initramfs/init`) KHÔNG feed watchdog,
+`CONFIG_WATCHDOG_OPEN_TIMEOUT=0`+`WDOG_HW_RUNNING` (core đáng lẽ tự ping) — cần điều tra vì sao core
+không ping khi init treo, hoặc thêm feeder watchdog nền trong init để box sống qua chỗ treo mà debug.
+
 **CÒN LẠI (cần box + USB vật lý):**
-- Boot box bằng blob mới (`fptbox` ram-boot qua COM6) → cắm USB stick → xác nhận enumeration:
-  `dmesg | grep -i usb`, thấy `ehci`/`ohci` root hub + `/dev/sda`. (Chưa cắm stick vẫn nên thấy
-  2 root hub probe OK ⇒ đủ xác minh chuỗi clock/PHY/host.)
+- Giải quyết reset 58s trước (ổn định boot) → rồi cắm USB stick, xác nhận `/dev/sda` enumerate.
 - Chuẩn bị rootfs arm64 (debootstrap Debian, hoặc tải Armbian) lên stick; đặt
   `root=/dev/sda1 rootwait rw` qua bootargs (`restage-blob.sh "<bootargs>"`), `/init` làm
   `switch_root` sang USB. (Write-guard kernel bảo vệ eMMC nếu lỡ trỏ nhầm.)
+
+**Tooling note:** `fptbox catch` báo "KHÔNG bắt được" nhưng thực tế box VÀO miniboot# (false-negative
+match prompt). Sau catch, chạy `status` xác nhận `UART: miniboot` rồi `fastboot` + `ram-boot` thẳng.
 
 ### 2. (cũ) các mục còn lại
 - **HDMI** (tuỳ chọn, khó): thử đúng thứ tự EC6109U (xoá bit30 TRƯỚC khi bật clock HD / pixel),
