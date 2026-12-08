@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Grab one frame from the HDMI capture card (Windows "USB Video") so the box's
 screen can be checked without looking at it. Close the Windows Camera app first
 - only one program can hold the device.
@@ -69,7 +69,7 @@ def main():
     cv2.imwrite(out, f)
     mean = float(f.mean())
     print('%s  index=%d  %dx%d  mean=%.1f%s' % (out, idx, f.shape[1], f.shape[0], mean,
-                                                '  (gáº§n nhÆ° Ä‘en)' if mean < 8 else ''))
+                                                '  (gần như đen)' if mean < 8 else ''))
 
 
 if __name__ == '__main__':
