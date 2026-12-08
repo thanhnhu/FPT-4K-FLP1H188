@@ -104,8 +104,11 @@ def log_path(name):
 
 
 def find_port(pref=None):
+    """--port, then $FPTBOX_PORT, then the first CH34x adapter, then COM6."""
     if pref:
         return pref
+    if os.environ.get('FPTBOX_PORT'):
+        return os.environ['FPTBOX_PORT']
     for p in list_ports.comports():
         if (p.vid, p.pid) in ((0x1A86, 0x5523), (0x1A86, 0x7523), (0x1A86, 0x55D3)):
             return p.device
@@ -564,7 +567,22 @@ def do_monitor(a):
     return True
 
 
+def do_port(a):
+    """Pick the UART port interactively."""
+    ports = list(list_ports.comports())
+    for i, p in enumerate(ports, 1):
+        say(' %2d. %-6s %s%s' % (i, p.device, p.description, '   <== đang dùng' if p.device == a.port else ''))
+    c = input('Chọn số hoặc gõ tên cổng (Enter = giữ %s): ' % a.port).strip()
+    if c.isdigit() and 1 <= int(c) <= len(ports):
+        a.port = ports[int(c) - 1].device
+    elif c:
+        a.port = c.upper() if c.lower().startswith('com') else c
+    say('Cổng UART: %s' % a.port)
+    return True
+
+
 ACTIONS = [
+    ('port', 'Chọn cổng UART (COM)', do_port),
     ('monitor', 'Mở cửa sổ xem log UART trực tiếp', do_monitor),
     ('status', 'Xem trạng thái (cổng COM, box đang ở đâu, file build)', do_status),
     ('catch', 'Dừng ở miniboot# (tự reboot: reset/telnet/SysRq; rút điện chỉ khi treo cứng)', do_catch),
@@ -591,6 +609,9 @@ def menu(a):
         if not c.isdigit() or not 1 <= int(c) <= len(ACTIONS):
             continue
         key, _, fn = ACTIONS[int(c) - 1]
+        if key in ('port', 'monitor'):
+            fn(a)
+            continue
         a.auto = input('Tự đi tới bước cần thiết (catch/fastboot) nếu chưa ở đó? [Y/n] ').strip().lower() != 'n'
         if key == 'dump':
             p = input('Tên phân vùng (Enter = toàn bộ eMMC, ~2.5 giờ): ').strip()
@@ -617,7 +638,7 @@ def menu(a):
 def main():
     p = argparse.ArgumentParser(description='FPT FLP1H188 UART multitool (menu if no action given)')
     p.add_argument('action', nargs='?', choices=[k for k, _, _ in ACTIONS])
-    p.add_argument('--port', default=None, help='COM port (default: auto-detect CH34x)')
+    p.add_argument('--port', default=None, help='COM port (default: $FPTBOX_PORT, else auto-detect CH34x, else COM6)')
     p.add_argument('--server-ip', default='192.168.2.6', help='this PC on the box LAN (TFTP server)')
     p.add_argument('--auto', action='store_true', help='walk to the needed prompt first (catch/fastboot)')
     p.add_argument('--yes', action='store_true', help='do not ask before writing the eMMC')
