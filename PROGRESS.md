@@ -18,7 +18,7 @@
 | **HDMI (VDP)** | ❌ Chưa ra hình — cần viết driver VDP cho MV200 (xem "Màn hình đen") |
 | **GitHub Actions → Release boot kit** | ✅ [v0.1.0](https://github.com/thanhnhu/FPT-4K-FLP1H188/releases/tag/v0.1.0) (CI ~8 phút); gói tải từ Release đã boot trên box |
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
-| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | 🔄 **ĐANG LÀM** — USB2 host BỊ TREO khi boot (ehci_run treo AXI vì clock USB2 chưa ungate) → **USB disabled lại**, chuyển sang **rootfs qua NFS/eMMC**. Reset "58s" các vòng trước thực chất là do bật USB. |
+| **Vòng 4: rootfs Debian trên eMMC** | ✅ **ĐẠT** (2026-12-08): **Debian 12 (bookworm) arm64** boot từ eMMC p24, switch_root, chạy như root (`uname` 7.4.0-rc5-flp1h188, `/`=`/dev/mmcblk0p24`). USB host gác lại (treo clock). |
 | &nbsp;&nbsp;↳ write-guard vùng boot ký (kernel) | ✅ (commit `3bafeb7`) chặn mọi write/erase xuống LBA < `0x53000` + boot-partition |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
@@ -164,7 +164,39 @@ Ra bản mới: sửa code/`boot/sources.env` → commit → `git tag -a vX.Y.Z 
 Lưu ý: `tools/grabframe.py` trong v0.1.0 còn 1 dòng in tiếng Việt bị lỗi mã hoá (đã sửa ở master).
 Repo: https://github.com/thanhnhu/FPT-4K-FLP1H188 (public). Trên git chỉ có `logs/uart_boot_full.log`;
 mọi transcript/ảnh khác trong `logs/` là **cục bộ** (gitignore).
-## 🔄 VÒNG 4 — đang làm
+## ✅ VÒNG 4 — Debian thật trên eMMC (ĐẠT 2026-12-08)
+### 0. Thành quả
+Box chạy **Debian 12 (bookworm) arm64** thật từ eMMC, tương tác qua UART như root:
+```
+Linux 7.4.0-rc5-flp1h188 aarch64
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+uid=0(root)   /dev/mmcblk0p24  396M  226M  140M  62% /
+```
+Chuỗi: vendor fastboot `go` → stage1 → TF-A BL31 → kernel mainline (RAM) → initramfs →
+**switch_root vào eMMC p24** (`download`, 512M, nằm trên write-guard `0x53000` nên ghi an toàn).
+
+**Quy trình provisioning (đã chạy, lặp lại được):**
+1. `debootstrap` Debian bookworm arm64 minbase trong WSL (qemu-aarch64-static binfmt) → `~/hb/deb-rootfs`.
+2. Đóng gói ext4: `mke2fs -d deb-rootfs -t ext4 out/rootfs.ext4 440M` → `gzip` → `out/rootfs.ext4.gz` (107M).
+3. Serve HTTP tại `.6`: `python -m http.server 8080 --bind 192.168.2.6` (thư mục chứa `rootfs.ext4.gz`).
+4. RAM-boot kernel (initramfs shell), rồi trên box:
+   `echo 0 > /sys/block/mmcblk0/force_ro` → `wget -O- http://192.168.2.6:8080/rootfs.ext4.gz | gunzip | dd of=/dev/mmcblk0p24 bs=1M`.
+5. Boot kernel với bootarg `fptroot=/dev/mmcblk0p24` → `/init` tự mount + `switch_root`.
+   Dùng `fptinit=/bin/sh` để kiểm rootfs trần (chưa có systemd); bỏ đi để chạy `/sbin/init`.
+
+**`/init` handoff** (`boot/initramfs/init`): đọc `fptroot=`/`fptinit=` từ cmdline, clear `force_ro`,
+mount, `mount --move` dev/proc/sys, `exec switch_root`. Mount lỗi → rơi về shell initramfs (fallback an toàn).
+**KHÔNG có feeder watchdog userspace** — USB tắt nên box ổn định, watchdog core tự ping SP805
+(`CONFIG_WATCHDOG_OPEN_TIMEOUT=0`); feeder nền bị `switch_root` bỏ rơi rồi spin → đã gỡ hẳn.
+
+**DTS mặc định** hiện có `fptroot=/dev/mmcblk0p24 fptinit=/bin/sh` → box boot thẳng vào Debian eMMC.
+Bỏ 2 token này (restage-blob) để quay về shell initramfs.
+
+### TODO polish (bước sau)
+- Nâng minbase → hệ đủ dùng: cài `systemd-sysv` (hoặc `sysvinit`) để `/sbin/init` chạy; getty trên
+  `ttyAMA0`; cấu hình eth0 tĩnh `.10` + `openssh-server` → SSH thẳng vào box. Đặt hostname (`/bin/sh`
+  PID1 không đọc `/etc/hostname` → hiện `(none)`). Rồi đổi DTS mặc định `fptinit=/sbin/init`.
+
 ### 1. USB host — THỬ RỒI, treo khi boot (tạm gác)
 Patch store đã có đủ USB2 MV200: `205-*` (inno-usb2 PHY), `265-*` (quirk suspend EHCI/OHCI), dtsi mô tả
 `usb2_phy1`@9865000, `ohci`@9880000, `ehci`@9890000. Kernel đã built-in `PHY_HISI_INNO_USB2`,
@@ -181,22 +213,11 @@ functional-clock chưa ungate thì **mọi MMIO treo CPU ở AXI**. Tức CRG MV
 bật bus-clock trước khi ehci đọc thanh ghi. **Sửa clock SoC = việc riêng để sau.** → Đã **revert USB về
 disabled** trong DTS cho boot ổn định lại như Vòng 3.
 
-### 1b. Rootfs thật qua NFS (đang theo) / hoặc eMMC
-Ethernet tốt (90 Mbit/s) ⇒ boot rootfs Debian/Armbian arm64 thật mà không cần USB.
-- Kernel **chưa có `CONFIG_NFS_FS`** → thêm `NFS_FS=y, NFS_V3=y, ROOT_NFS=y` (+`NFS_V4`), build lại.
-- **Serving là nút thắt:** `192.168.2.6` = **Wi-Fi của PC** (PC+box cùng LAN router .1). Win 11 **Home
-  KHÔNG có Server for NFS**; WSL **NAT** (172.20.x) ⇒ NFS trong WSL không tới `.6` trừ khi bật **mirrored
-  networking** (`.wslconfig`+`wsl --shutdown`+firewall) — can thiệp máy.
-- **Phương án eMMC (ít can thiệp hơn):** tải rootfs qua HTTP/TFTP từ Python-server-tại-.6 (đã chạy được)
-  → ghi vào partition eMMC **an toàn** (`download` p24 512M / `data` p28 / `usrdata` p29 — đều > block
-  `0x53000`, write-guard chặn vùng boot) → `root=/dev/mmcblk0pXX`. Bền, không phụ thuộc mạng sau đó.
-- Rootfs: `debootstrap` (cần qemu-aarch64 binfmt trong WSL) hoặc tải tarball sẵn (ubuntu-base/Armbian arm64).
+> NFS-root (phương án xét ban đầu) bỏ: Win 11 Home không có Server for NFS, WSL NAT (172.20.x)
+> không tới `.6`. eMMC + HTTP (mục 0) ít can thiệp hơn và bền hơn → đã chọn và làm xong.
 
 **Tooling note:** `fptbox catch` đôi khi báo "KHÔNG bắt được" nhưng box VẪN vào miniboot# (false-negative).
 Sau catch chạy `status` xác nhận `UART: miniboot` rồi `fastboot` + `ram-boot`.
-
-**Init đã gắn:** marker `+++ INIT <step>` ra console + feeder watchdog nền (`boot/initramfs/init`) — giữ
-lại cho bước NFS/eMMC switch_root.
 
 ### 2. (cũ) các mục còn lại
 - **HDMI** (tuỳ chọn, khó): thử đúng thứ tự EC6109U (xoá bit30 TRƯỚC khi bật clock HD / pixel),

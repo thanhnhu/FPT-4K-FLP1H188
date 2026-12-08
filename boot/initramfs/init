@@ -1,21 +1,46 @@
 #!/bin/busybox sh
 # FLP1H188 initramfs: mount the API filesystems, lock eMMC read-only, bring up
-# eth0, report, give a shell (UART + telnet).
+# eth0, report, then either switch_root into a real rootfs on eMMC (when the
+# kernel cmdline carries fptroot=, see the handoff block below) or drop to a
+# shell (UART + telnet) for provisioning.
+#
+# Every step prints a "+++ INIT" marker to the console (earlycon, so it survives
+# even if a later step wedges and the watchdog resets the box). No userspace
+# watchdog feeder (see the note below the mounts).
+
+# stdout here is /dev/console (the kernel opened it for pid 1), so these reach
+# the polled earlycon before devtmpfs/proc exist. $(uptime) is added once /proc
+# is mounted.
+m() { echo "+++ INIT $* ${UP:+@$(cut -d' ' -f1 /proc/uptime 2>/dev/null)s}"; }
+m start
+
 /bin/busybox --install -s /bin
 export PATH=/bin:/sbin
-mount -t proc proc /proc
-mount -t sysfs sysfs /sys
-mount -t devtmpfs devtmpfs /dev 2>/dev/null
+m busybox-installed
+
+mount -t proc proc /proc;            m mounted-proc
+UP=1
+mount -t sysfs sysfs /sys;           m mounted-sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null; m mounted-dev
 mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /tmp
 mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+m mounted-rest
+
+# (No userspace watchdog feeder: with USB disabled the box is stable and the
+# watchdog core auto-pings the hw-running SP805 — CONFIG_WATCHDOG_OPEN_TIMEOUT=0.
+# A backgrounded feeder is orphaned by switch_root and then spins once busybox
+# is gone, so it is deliberately not used.)
 
 # Safety first: nothing in this image may write the eMMC (CA part, bootloader
 # blocks [0, 0x53000) = hard brick). The mmc card is probed asynchronously and
 # may show up after /init starts, so wait for it, then force_ro every mmc block
 # device before anything else runs.
+m wait-mmcblk0
 i=0; while [ $i -lt 30 ] && [ ! -e /sys/block/mmcblk0 ]; do sleep 0.5; i=$((i+1)); done
+m mmcblk0-wait-done
 for f in /sys/block/mmcblk*/force_ro; do [ -e "$f" ] && echo 1 > "$f"; done
+m force-ro-done
 
 # Diagnostics go to /dev/kmsg as well: printk reaches the polled earlycon
 # (keep_bootcon) even when the tty path is not working.
@@ -28,6 +53,7 @@ ip link set lo up
 
 # Network: static, same addressing as the fastboot tftp setup.
 IP=192.168.2.10/24 GW=192.168.2.1 SRV=192.168.2.6
+m net-begin
 if ip link show eth0 > /dev/null 2>&1; then
 	ip link set eth0 up
 	ip addr add $IP dev eth0
@@ -39,16 +65,52 @@ if ip link show eth0 > /dev/null 2>&1; then
 else
 	echo "no eth0" | k
 fi
+m net-done
 
 cat /proc/partitions | k
 cat /sys/block/mmcblk0/device/name /sys/block/mmcblk0/device/date 2>&1 | k
 grep -H . /sys/block/mmcblk*/force_ro /sys/block/mmcblk*/ro 2>/dev/null | k
 cat /proc/interrupts | k
 cat /sys/class/watchdog/watchdog*/identity /sys/class/watchdog/watchdog*/state 2>&1 | k
+# USB host + any mass-storage that enumerated (Vong 4).
+echo "usb hosts:" | k; ls /sys/bus/usb/devices/ 2>&1 | k
+echo "sd nodes:" | k; ls -l /dev/sd* 2>&1 | k
 for c in /sys/class/drm/card*-*; do [ -e "$c/status" ] && echo "$(basename $c): $(cat $c/status) $(cat $c/enabled 2>/dev/null) $(head -1 $c/modes 2>/dev/null)"; done 2>&1 | k
 ls /dev/fb* 2>&1 | k
 [ -c /dev/tty1 ] && printf '\n\n  FPT FLP1H188 - mainline %s\n  eth0 %s  (telnet)\n\n' "$(uname -r)" "${IP%/*}" > /dev/tty1
 echo "diag: done" > /dev/kmsg
+
+# --- real rootfs handoff (Vong 4, eMMC) -------------------------------------
+# If the kernel cmdline carries fptroot=<dev> (e.g. fptroot=/dev/mmcblk0p24),
+# mount it and switch_root into it. fptinit= overrides the target init
+# (default /sbin/init; pass fptinit=/bin/sh to validate a fresh rootfs without
+# systemd). No fptroot= -> fall through to the initramfs shell (provisioning:
+# that is where we wget|dd the rootfs image onto the partition).
+FPTROOT=; FPTINIT=/sbin/init
+for a in $(cat /proc/cmdline); do
+	case "$a" in
+		fptroot=*) FPTROOT=${a#fptroot=} ;;
+		fptinit=*) FPTINIT=${a#fptinit=} ;;
+	esac
+done
+if [ -n "$FPTROOT" ]; then
+	m "rootfs-handoff $FPTROOT (init $FPTINIT)"
+	# the rootfs lives above the protected bootloader region; the kernel write
+	# guard still blocks blocks [0,0x53000) even with force_ro cleared, so rw is safe.
+	for f in /sys/block/mmcblk*/force_ro; do [ -e "$f" ] && echo 0 > "$f"; done
+	i=0; while [ $i -lt 20 ] && [ ! -b "$FPTROOT" ]; do sleep 0.5; i=$((i+1)); done
+	if mount -t ext4 "$FPTROOT" /mnt 2>/dev/null || mount "$FPTROOT" /mnt 2>/dev/null; then
+		[ -x "/mnt${FPTINIT}" ] || { echo "diag: $FPTINIT missing on $FPTROOT" | k; }
+		mount --move /dev /mnt/dev 2>/dev/null
+		mount --move /proc /mnt/proc 2>/dev/null
+		mount --move /sys /mnt/sys 2>/dev/null
+		m "switch_root -> $FPTROOT $FPTINIT"
+		exec switch_root /mnt "$FPTINIT"
+	fi
+	echo "diag: rootfs $FPTROOT mount FAILED -> initramfs shell" | k
+fi
+
+m shell-begin
 echo "=== shell on ttyAMA0"
 
 while true; do
