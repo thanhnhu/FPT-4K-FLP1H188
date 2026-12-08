@@ -16,7 +16,7 @@
 | **Hướng 1 — Vòng 2: kernel → shell** | ✅ **PASS** (2026-12-08): mainline 7.4-rc5, 4 core, BusyBox shell |
 | **Hướng 1 — Vòng 3: ethernet / eMMC / watchdog** | ✅ **PASS** (2026-12-08): eth 90 Mbit/s, eMMC RO 44 MB/s, wdt, reboot |
 | **HDMI (VDP)** | ❌ Chưa ra hình — cần viết driver VDP cho MV200 (xem "Màn hình đen") |
-| **GitHub Actions → Release boot kit** | ✅ workflow sẵn sàng (`.github/workflows/build.yml`); build sạch kiểu CI đã boot trên box |
+| **GitHub Actions → Release boot kit** | ✅ [v0.1.0](https://github.com/thanhnhu/FPT-4K-FLP1H188/releases/tag/v0.1.0) (CI ~8 phút); gói tải từ Release đã boot trên box |
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
 | **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | ⏳ **CHƯA LÀM** (chỗ cần tiếp tục) |
 
@@ -152,6 +152,9 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
 `boot/build`, `tools`, `firmware`, `README.md` = `boot/kit-README.md`) → artifact; tag `v*` hoặc
 chạy tay + `publish` → GitHub Release. Nguồn ghim ở `boot/sources.env`.
 Build sạch kiểu CI (thư mục mới, tải mọi nguồn) đã kiểm: `ram-boot` lên shell trên box.
+Ra bản mới: sửa code/`boot/sources.env` → commit → `git tag -a vX.Y.Z -m ... && git push origin vX.Y.Z`.
+**v0.1.0** (2026-12-08): CI xanh, gói tải về + `tools/fptbox.py ram-boot` trong gói → shell trên box.
+Lưu ý: `tools/grabframe.py` trong v0.1.0 còn 1 dòng in tiếng Việt bị lỗi mã hoá (đã sửa ở master).
 Repo: https://github.com/thanhnhu/FPT-4K-FLP1H188 (public). Trên git chỉ có `logs/uart_boot_full.log`;
 mọi transcript/ảnh khác trong `logs/` là **cục bộ** (gitignore).
 ## ⏳ VÒNG 4 — việc tiếp theo
