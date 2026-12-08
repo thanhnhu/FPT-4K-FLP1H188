@@ -152,7 +152,8 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
 `boot/build`, `tools`, `firmware`, `README.md` = `boot/kit-README.md`) → artifact; tag `v*` hoặc
 chạy tay + `publish` → GitHub Release. Nguồn ghim ở `boot/sources.env`.
 Build sạch kiểu CI (thư mục mới, tải mọi nguồn) đã kiểm: `ram-boot` lên shell trên box.
-**Chưa push**: repo chưa có remote GitHub.
+Repo: https://github.com/thanhnhu/FPT-4K-FLP1H188 (public). Trên git chỉ có `logs/uart_boot_full.log`;
+mọi transcript/ảnh khác trong `logs/` là **cục bộ** (gitignore).
 ## ⏳ VÒNG 4 — việc tiếp theo
 1. **Rootfs thật**: USB (EHCI/OHCI/xHCI — DTS EC6109U có `usb2_phy1` + `hisilicon,mv200-setup`,
    cần patch 0003 EC6109U) → boot Debian/Armbian arm64 rootfs từ USB, `root=` qua bootargs.

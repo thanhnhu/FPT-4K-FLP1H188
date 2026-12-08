@@ -75,7 +75,7 @@ NOTICE:  BL31: v2.15.0(release):b5bc39c
 ~ # uname -a
 Linux (none) 7.4.0-rc5-flp1h188 #2 SMP PREEMPT_DYNAMIC ... aarch64 GNU/Linux
 ```
-Transcript: [`../logs/round2_kboot.txt`](../logs/round2_kboot.txt).
+Transcript: `../logs/round2_kboot.txt` (log cục bộ).
 
 ### Chạy lại vòng 2 (một lệnh)
 Box ở `fastboot#` (xem PROGRESS.md: `catch` → `bootstrap`), rồi:
@@ -117,7 +117,7 @@ boot, IGROUPR0 banked cho từng core) và `GICC_PMR = 0xff` cho từng core (co
 
 ## ✅ Vòng 3 — ethernet / eMMC / watchdog: ĐÃ PASS (2026-12-08)
 Cùng lệnh `kboot`; kernel/DTS/init hiện tại (`build.sh`). Transcript:
-[`../logs/round3_kboot.txt`](../logs/round3_kboot.txt), [`../logs/round3_hdmi.txt`](../logs/round3_hdmi.txt).
+`../logs/round3_kboot.txt` (log cục bộ), `../logs/round3_hdmi.txt` (log cục bộ).
 
 | Khối | Kết quả | Ghi chú |
 |---|---|---|

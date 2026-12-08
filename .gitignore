@@ -34,3 +34,7 @@ bl31.bin
 # fptbox dumps (partition images may contain device secrets)
 dumps/
 
+
+# local UART transcripts / screenshots stay local; only the stock boot log is published
+logs/*
+!logs/uart_boot_full.log
