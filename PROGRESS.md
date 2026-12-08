@@ -18,7 +18,8 @@
 | **HDMI (VDP)** | ❌ Chưa ra hình — cần viết driver VDP cho MV200 (xem "Màn hình đen") |
 | **GitHub Actions → Release boot kit** | ✅ [v0.1.0](https://github.com/thanhnhu/FPT-4K-FLP1H188/releases/tag/v0.1.0) (CI ~8 phút); gói tải từ Release đã boot trên box |
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
-| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | ⏳ **CHƯA LÀM** (chỗ cần tiếp tục) |
+| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | 🔄 **ĐANG LÀM** — USB2 host đã bật trong DTS/DTB, kernel đã sẵn driver; chờ boot box + cắm USB để verify enumeration |
+| &nbsp;&nbsp;↳ write-guard vùng boot ký (kernel) | ✅ (commit `3bafeb7`) chặn mọi write/erase xuống LBA < `0x53000` + boot-partition |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
 nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắt/bật là về ROM gốc.
@@ -157,14 +158,34 @@ Ra bản mới: sửa code/`boot/sources.env` → commit → `git tag -a vX.Y.Z 
 Lưu ý: `tools/grabframe.py` trong v0.1.0 còn 1 dòng in tiếng Việt bị lỗi mã hoá (đã sửa ở master).
 Repo: https://github.com/thanhnhu/FPT-4K-FLP1H188 (public). Trên git chỉ có `logs/uart_boot_full.log`;
 mọi transcript/ảnh khác trong `logs/` là **cục bộ** (gitignore).
-## ⏳ VÒNG 4 — việc tiếp theo
-1. **Rootfs thật**: USB (EHCI/OHCI/xHCI — DTS EC6109U có `usb2_phy1` + `hisilicon,mv200-setup`,
-   cần patch 0003 EC6109U) → boot Debian/Armbian arm64 rootfs từ USB, `root=` qua bootargs.
-2. **HDMI** (tuỳ chọn, khó): thử đúng thứ tự EC6109U (xoá bit30 TRƯỚC khi bật clock HD / pixel),
+## 🔄 VÒNG 4 — đang làm
+### 1. Rootfs thật qua USB
+**Build-side ĐÃ XONG (2026-12-08):** không cần patch EC6109U riêng — patch store (`~/hb/patches`)
+đã có sẵn USB2 MV200: `205-*` (inno-usb2 PHY cho `hisilicon,hi3798mv200-usb2-phy`), `265-*`
+(EHCI/OHCI `hisilicon,hi3798mv200-ehci/-ohci` = `generic-ehci/-ohci`), và `hi3798mv200.dtsi`
+mô tả đủ node (`usb2_phy1`@9865000, `ohci`@9880000, `ehci`@9890000; USB3 `xhci/dwc3`+`usb2_phy2`
++`combphy` riêng). Kernel Image hiện tại **đã built-in** `PHY_HISI_INNO_USB2`, ehci/ohci-platform,
+`USB_STORAGE`, SCSI/`BLK_DEV_SD`, EXT4/VFAT (verify bằng `strings Image`). Board DTS đã bật
+`&usb2_phy1 / &ehci / &ohci = okay` → chỉ rebuild **dtb+blob** (`restage-blob.sh ""`), không build
+lại kernel. DTB đã verify 3 node "okay". USB3 (dwc3/combphy) để sau: Image chưa bật `USB_DWC3` /
+`PHY_HISTB_COMBPHY`, cần build lại kernel.
+
+**CÒN LẠI (cần box + USB vật lý):**
+- Boot box bằng blob mới (`fptbox` ram-boot qua COM6) → cắm USB stick → xác nhận enumeration:
+  `dmesg | grep -i usb`, thấy `ehci`/`ohci` root hub + `/dev/sda`. (Chưa cắm stick vẫn nên thấy
+  2 root hub probe OK ⇒ đủ xác minh chuỗi clock/PHY/host.)
+- Chuẩn bị rootfs arm64 (debootstrap Debian, hoặc tải Armbian) lên stick; đặt
+  `root=/dev/sda1 rootwait rw` qua bootargs (`restage-blob.sh "<bootargs>"`), `/init` làm
+  `switch_root` sang USB. (Write-guard kernel bảo vệ eMMC nếu lỡ trỏ nhầm.)
+
+### 2. (cũ) các mục còn lại
+- **HDMI** (tuỳ chọn, khó): thử đúng thứ tự EC6109U (xoá bit30 TRƯỚC khi bật clock HD / pixel),
    đo `md.l 0xf8a220d8`/`0xf8cc0000` ở `fastboot#` khi KHÔNG ngắt miniboot sớm (để loader dựng
    logo) rồi so; hoặc simple-framebuffer trên logo của loader. Kiểm hình: HDMI → capture card
    "USB Video" trên laptop, chụp bằng OpenCV (đóng app Camera trước).
-3. Cân nhắc boot không cần UART: hiện mỗi lần vẫn phải `catch`+`bootstrap` qua COM6.
+- **USB3** (nếu cổng dùng là USB3): build lại kernel thêm `CONFIG_USB_DWC3=y` +
+   `CONFIG_PHY_HISTB_COMBPHY=y`, rồi bật `&usb2_phy2 / &combphy / &xhci = okay` trong DTS.
+- Cân nhắc boot không cần UART: hiện mỗi lần vẫn phải `catch`+`bootstrap` qua COM6.
 
 ---
 ## Môi trường build (WSL Debian 13 — còn nguyên)

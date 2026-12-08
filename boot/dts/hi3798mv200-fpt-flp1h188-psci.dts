@@ -110,6 +110,29 @@
 	status = "okay";
 };
 
+/*
+ * USB 2.0 host on usb2_phy1's two ports -- the box's USB-A sockets. EHCI gives
+ * high-speed, OHCI the full/low-speed fallback. Round 4: boot a real rootfs off
+ * a USB stick (root=/dev/sda... via bootargs). The kernel Image already carries
+ * ehci/ohci-platform, usb-storage, SCSI/sd and the HiSilicon inno-usb2 phy
+ * (CONFIG_PHY_HISI_INNO_USB2=y) -- so this is a DTB-only change.
+ *
+ * USB3 (xhci/dwc3 + usb2_phy2 + combphy) stays off: this Image is not built
+ * with CONFIG_USB_DWC3 / CONFIG_PHY_HISTB_COMBPHY, and USB2 is enough to boot
+ * a flash drive. Enabling it needs a kernel rebuild, so it is a later round.
+ */
+&usb2_phy1 {
+	status = "okay";
+};
+
+&ehci {
+	status = "okay";
+};
+
+&ohci {
+	status = "okay";
+};
+
 &gpio0 {
 	status = "okay";
 };
