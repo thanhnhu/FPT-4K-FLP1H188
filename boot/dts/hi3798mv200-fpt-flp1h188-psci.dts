@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * FPT Play Box 4K FLP1H188 (Hi3798MV200 CA, 1 GiB DDR, 8 GiB eMMC) --
+ * PSCI-chain variant: vendor fastboot `go` -> histb-stage1 -> TF-A BL31
+ * (RESET_TO_BL31) -> this kernel, everything loaded to RAM, nothing on flash.
+ *
+ * Round-2 (first kernel) posture, deliberately conservative:
+ *   - memory stops at 937 MiB like the stock kernel's mem=937M: this is a CA
+ *     part and 0x3a900000.. holds the vendor secure OS (secureos_load_addr
+ *     0x3d400000); whether the TZASC still guards it on this path is unknown.
+ *   - eMMC/SD are left disabled so the kernel cannot touch flash at all.
+ *   - wdg0 stays enabled: stage1 armed the SP805 for 170 s and the sp805
+ *     driver keeps it fed (WDOG_HW_RUNNING) until userspace takes over.
+ *   - Ethernet: internal FEPHY at MDIO address 2 (stock log: "attached port 0
+ *     PHY 2"), same as the EC6109U.
+ */
+
+/dts-v1/;
+
+#include "hi3798mv200.dtsi"
+
+/ {
+	model = "FPT Play Box 4K FLP1H188 (Hi3798MV200)";
+	compatible = "fpt,flp1h188", "hisilicon,hi3798mv200";
+
+	aliases {
+		serial0 = &uart0;
+		ethernet0 = &femac;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "keep_bootcon earlycon=pl011,0xf8b00000 console=ttyAMA0,115200 loglevel=7 nokaslr panic=15 clk_ignore_unused rdinit=/init";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x0 0x3a900000>; /* 937 MiB, see header */
+	};
+
+	reserved-memory {
+		/* TF-A BL31, resident at EL3: PSCI entry, context, stacks. */
+		bl31: bl31@2001000 {
+			reg = <0x0 0x02001000 0x0 0x00014000>;
+			no-map;
+		};
+	};
+};
+
+&fephy {
+	reg = <2>;
+};
+
+&femac {
+	/*
+	 * Round 2 (2026-12-08): hisi_femac_driver_init's probe hard-hangs the
+	 * bus on this box (initcall_debug: last line "calling
+	 * hisi_femac_driver_init", no panic, no output for 140 s). Kept off
+	 * until it is investigated (CRG 0x388 FEPHY reset / perictrl / TZPC).
+	 */
+	status = "disabled";
+	local-mac-address = [00 11 22 33 44 55];
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&gpio3 {
+	status = "okay";
+};
+
+&gpio4 {
+	status = "okay";
+};
+
+&gpio6 {
+	status = "okay";
+};
+
+&gpio7 {
+	status = "okay";
+};
+
+&gpio8 {
+	status = "okay";
+};
+
+&gpio9 {
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&wdg0 {
+	status = "okay";
+};

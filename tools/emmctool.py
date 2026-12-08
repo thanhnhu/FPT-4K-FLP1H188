@@ -161,10 +161,14 @@ def xmodem_send(ser, data):
         else:
             raise RuntimeError("XMODEM: too many retries at blk %d" % blk)
         pos += 128; blk += 1
+    # The receiver may take well over the 0.1 s port timeout to ACK the EOT;
+    # returning early lets the next command's bytes be swallowed by XMODEM.
+    old_to = ser.timeout; ser.timeout = 2.0
     for _ in range(5):
         ser.write(bytes([EOT]))
         r = ser.read(1)
         if r and r[0] == ACK: break
+    ser.timeout = old_to
     return time.time()-t0
 
 
@@ -398,6 +402,46 @@ def do_restore(a):
     box.close(); tftp.stop(); img.close()
     print("RESTORE DONE: %d chunks written, %d protected chunks skipped"%(written,protected), flush=True)
 
+def do_kboot(a):
+    """Hướng 1 RAM boot: from fastboot#, tftp blob/bl31/Image and `go` stage1,
+    then stream the console (and optionally type commands into the shell)."""
+    files = [('blob.bin', 0x02000000), ('bl31.bin', 0x02001000), ('Image', 0x08000000)]
+    for n,_ in files:
+        if not os.path.isfile(os.path.join(a.dir, n)): sys.exit("missing %s in %s" % (n, a.dir))
+    tftp = Tftp(a.server_ip, a.dir, a.log); tftp.start()
+    box = Box(a.port, a.baud, a.log)
+    # Never send a bare CR at fastboot#: U-Boot repeats the previous command.
+    box.abort_tftp()
+    box.s.write(b'\x03'); time.sleep(0.5); r = box.s.read(4096).decode('latin1')
+    if 'fastboot#' not in r:
+        box.close(); tftp.stop()
+        sys.exit("box is not at fastboot# (got %r) - power-cycle, catch, bootstrap first" % r[-200:])
+    if not net_setup(box, a.box_ip, a.server_ip, a.gateway, a.netmask, a.ethaddr, a.blksize):
+        print("warning: gateway ping failed, trying tftp anyway", flush=True)
+    for n, addr in files:   # blob before bl31: the blob's BL31 slot is zero
+        r = box.cmd('tftp 0x%x %s' % (addr, n), 2, until='Bytes transferred', maxw=120)
+        if 'Bytes transferred' not in r:
+            box.abort_tftp(); box.close(); tftp.stop()
+            sys.exit("tftp %s failed:\n%s" % (n, r[-400:]))
+        time.sleep(0.5); box.s.read(4096)
+        print("loaded %s @0x%x" % (n, addr), flush=True)
+    tftp.stop()
+    box.s.reset_input_buffer()
+    box.s.write(b'go 0x02000000\r'); log(a.log, '\n>> go 0x02000000\n')
+    buf = ''; t0 = time.time(); pending = list(a.cmd or []); shell = False
+    while time.time() - t0 < a.watch:
+        d = box.s.read(4096)
+        if d:
+            t = d.decode('latin1', 'replace'); buf += t; log(a.log, t)
+            sys.stdout.write(t); sys.stdout.flush()
+        if not shell and '=== shell on ttyAMA0' in buf:
+            shell = True; time.sleep(1.5)
+        if shell and pending and not d:
+            c = pending.pop(0); box.s.write((c + '\r').encode()); time.sleep(0.3)
+    box.close()
+    print("\n[kboot] shell reached: %s" % shell, flush=True)
+    sys.exit(0 if shell else 1)
+
 def do_server(a):
     tftp = Tftp(a.server_ip, a.out, a.log); tftp.start()
     print("TFTP server on %s:69 outdir=%s  (Ctrl+C to stop)"%(a.server_ip,a.out), flush=True)
@@ -430,6 +474,11 @@ def main():
     c.add_argument('--i-understand-brick-risk', dest='ack', action='store_true')
     c.set_defaults(fn=do_restore)
     c = sub.add_parser('server'); c.add_argument('--out', default='./emmc_dump'); c.set_defaults(fn=do_server)
+    c = sub.add_parser('kboot', help="RAM-boot stage1+BL31+kernel from fastboot# (no flash writes)")
+    c.add_argument('--dir', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'boot', 'build'))
+    c.add_argument('--watch', type=float, default=90, help="seconds to stream the console after go")
+    c.add_argument('--cmd', action='append', help="shell command to type once the initramfs shell is up (repeatable)")
+    c.set_defaults(fn=do_kboot)
     a = p.parse_args()
     if a.cmd=='restore' and a.allow_bootloader and not a.ack:
         p.error("--allow-bootloader also requires --i-understand-brick-risk")

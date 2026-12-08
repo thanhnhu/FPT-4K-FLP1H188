@@ -1,0 +1,90 @@
+diff --git a/plat/hisilicon/hi3798mv200h/bl31_plat_setup.c b/plat/hisilicon/hi3798mv200h/bl31_plat_setup.c
+index f7a4f87..3207620 100644
+--- a/plat/hisilicon/hi3798mv200h/bl31_plat_setup.c
++++ b/plat/hisilicon/hi3798mv200h/bl31_plat_setup.c
+@@ -148,6 +148,7 @@ void bl31_platform_setup(void)
+ 
+ 	/* Init GIC distributor and CPU interface */
+ 	hisi_gic_driver_init();
++	hisi_gic_ns_group1(1);
+ 	/*
+ 	 * R99: not here. gicv2_distif_init()/gicv2_pcpu_distif_init()/
+ 	 * gicv2_cpuif_enable() rewrite the distributor and the interface from
+diff --git a/plat/hisilicon/hi3798mv200h/hisi_gicv2.c b/plat/hisilicon/hi3798mv200h/hisi_gicv2.c
+index 70544f1..e7bd771 100644
+--- a/plat/hisilicon/hi3798mv200h/hisi_gicv2.c
++++ b/plat/hisilicon/hi3798mv200h/hisi_gicv2.c
+@@ -7,7 +7,9 @@
+ 
+ #include <platform_def.h>
+ 
++#include <drivers/arm/gic_common.h>
+ #include <drivers/arm/gicv2.h>
++#include <lib/mmio.h>
+ #include <plat/common/platform.h>
+ 
+ #include "plat_private.h"
+@@ -44,3 +46,37 @@ void hisi_gic_driver_init(void)
+ {
+ 	gicv2_driver_init(&hisi_gic_data);
+ }
++
++/******************************************************************************
++ * Hand every interrupt to the non-secure world, and do nothing else.
++ *
++ * On a part whose GIC-400 has the Security Extensions active (the Hi3798MV200
++ * CA boxes, e.g. FPT FLP1H188) every INTID resets to Group 0, and non-secure
++ * accesses to the registers of Group 0 interrupts are RAZ/WI: the kernel then
++ * reads GICD_ITARGETSR0..7 as 0 ("GIC CPU mask not found"), can enable
++ * nothing, gets no timer tick and stalls in smp_init().  The same holds for
++ * the per-core priority mask, see below.  Only the secure bank
++ * can change the grouping, so EL3 marks everything Group 1 and leaves the
++ * rest of the distributor/CPU interface to the kernel (see the R99 note in
++ * bl31_platform_setup()).  IGROUPR0 (SGIs/PPIs) is banked per core, so every
++ * core sets its own; the SPI banks are shared and are set once at cold boot.
++ *****************************************************************************/
++void hisi_gic_ns_group1(int all_spis)
++{
++	unsigned int n, lines;
++
++	mmio_write_32(MV200H_GICD_BASE + GICD_IGROUPR, ~0U);
++	/*
++	 * GICC_PMR resets to 0 and, while the secure view of it is below 0x80,
++	 * non-secure writes to it are ignored: the kernel's 0xf0 never lands
++	 * and every interrupt stays masked (board: arch_timer count 0, PMR 0,
++	 * the UART's SPI pending in GICD_ISPENDR).  Open the mask from the
++	 * secure side; it is banked per core like IGROUPR0.
++	 */
++	mmio_write_32(MV200H_GICC_BASE + GICC_PMR, GIC_PRI_MASK);
++	if (all_spis == 0)
++		return;
++	lines = (mmio_read_32(MV200H_GICD_BASE + GICD_TYPER) & TYPER_IT_LINES_NO_MASK) + 1U;
++	for (n = 1U; n < lines; n++)
++		mmio_write_32(MV200H_GICD_BASE + GICD_IGROUPR + (n << 2), ~0U);
++}
+diff --git a/plat/hisilicon/hi3798mv200h/include/plat_private.h b/plat/hisilicon/hi3798mv200h/include/plat_private.h
+index d502f60..2ed9a80 100644
+--- a/plat/hisilicon/hi3798mv200h/include/plat_private.h
++++ b/plat/hisilicon/hi3798mv200h/include/plat_private.h
+@@ -20,6 +20,7 @@ void plat_configure_mmu_el3(unsigned long total_base,
+ unsigned int hisi_calc_core_pos(u_register_t mpidr);
+ 
+ void hisi_gic_driver_init(void);
++void hisi_gic_ns_group1(int all_spis);
+ 
+ #endif /* PLAT_PRIVATE_H */
+ 
+diff --git a/plat/hisilicon/hi3798mv200h/plat_pm.c b/plat/hisilicon/hi3798mv200h/plat_pm.c
+index 3d88e77..59cade8 100644
+--- a/plat/hisilicon/hi3798mv200h/plat_pm.c
++++ b/plat/hisilicon/hi3798mv200h/plat_pm.c
+@@ -121,6 +121,9 @@ static void hisi_pwr_domain_on_finish(const psci_power_state_t *target_state)
+ 	assert(target_state->pwr_domain_state[MPIDR_AFFLVL0] ==
+ 					PLAT_MAX_OFF_STATE);
+ 
++	/* This core's banked SGI/PPI group bits; see hisi_gic_ns_group1(). */
++	hisi_gic_ns_group1(0);
++
+ 	/*
+ 	 * R103: no GIC programming here either. This is the same write the
+ 	 * boot-CPU path had in every round up to R98 --
