@@ -1,0 +1,5 @@
+# Files consumed inside WSL/Linux must keep LF line endings.
+*.sh text eol=lf
+*.patch text eol=lf
+*.dts text eol=lf
+boot/initramfs/init text eol=lf
