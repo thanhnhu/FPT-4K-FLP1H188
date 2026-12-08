@@ -216,6 +216,15 @@ dưới tải mới sập** (driver `mmc-dw-hi3798mv200`). Triệu chứng: RCU 
   ép PIO (bỏ DMA) trong dw_mmc; hoặc mount rootfs **ro + overlay tmpfs** để tránh ghi + chống hỏng.
   Đến khi sửa: dùng nhẹ/đọc-nhiều tạm được, tránh ghi nhiều.
 
+**RESUME (phiên sau):** box đang để p24 **ext4 hỏng** (crash cuối lúc mount rw) → cần ghi lại mới boot
+Debian. Ảnh full systemd đã sẵn: WSL `~/hb/out/rootfs.ext4.gz` + `scratchpad/rootfs.ext4.gz` (gitignore,
+sha256 410c66420af9…; `/sbin/init`→systemd, end0 tĩnh .10, ssh root/root). Cách ghi lại:
+(1) `scratchpad/restage_prov.sh` → blob provisioning (no fptroot); (2) `python -m http.server 8080
+--bind 192.168.2.6 --directory scratchpad`; (3) `fptbox ram-boot --auto --secs 75 --cmd 'echo 0 >
+/sys/block/mmcblk0/force_ro; wget -q -O- http://192.168.2.6:8080/rootfs.ext4.gz | gunzip | dd
+of=/dev/mmcblk0p24 bs=1M conv=fsync; sync'` (cắm điện khi flood); (4) `restage-blob.sh ""` → blob mặc
+định rồi `ram-boot --auto`. Sửa dw_mmc-write TRƯỚC khi dùng lâu, nếu không sẽ lại hỏng p24.
+
 ### 0c. Nạp U-Boot qua XMODEM hay đứt giữa chừng — ĐÃ VÁ
 `tools/emmctool.py xmodem_send`: chờ ACK rộng (1s, không chậm ca tốt) + drain input trước khi gửi lại +
 16 lần thử/block + pacing 1.5ms/block → link CH341 không còn đứt. `do_bootstrap` tự thử `loadx` lại
