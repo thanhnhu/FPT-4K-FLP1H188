@@ -29,3 +29,16 @@ CONFIG_FRAMEBUFFER_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE_DETECT_PRIMARY=y
 CONFIG_FONT_8x16=y
 CONFIG_LOGO=y
+# cgroups: systemd mounts /sys/fs/cgroup and refuses to boot without CGROUPS
+# ("Failed to mount API filesystems" -> Freezing execution). Controllers below
+# are the set systemd expects; enabling CGROUPS pulls most via olddefconfig.
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_BLK_CGROUP=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_FREEZER=y
+CONFIG_CGROUP_DEVICE=y
+CONFIG_CGROUP_CPUACCT=y
+CONFIG_CPUSETS=y
+CONFIG_AUTOFS_FS=y

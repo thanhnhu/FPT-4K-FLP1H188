@@ -192,10 +192,34 @@ mount, `mount --move` dev/proc/sys, `exec switch_root`. Mount lỗi → rơi v�
 **DTS mặc định** hiện có `fptroot=/dev/mmcblk0p24 fptinit=/bin/sh` → box boot thẳng vào Debian eMMC.
 Bỏ 2 token này (restage-blob) để quay về shell initramfs.
 
-### TODO polish (bước sau)
-- Nâng minbase → hệ đủ dùng: cài `systemd-sysv` (hoặc `sysvinit`) để `/sbin/init` chạy; getty trên
-  `ttyAMA0`; cấu hình eth0 tĩnh `.10` + `openssh-server` → SSH thẳng vào box. Đặt hostname (`/bin/sh`
-  PID1 không đọc `/etc/hostname` → hiện `(none)`). Rồi đổi DTS mặc định `fptinit=/sbin/init`.
+### 0b. Nâng lên Debian systemd đầy đủ (2026-12-08) — ĐÃ CHẠY, còn 1 blocker eMMC
+Rootfs minbase đã nâng thành **Debian systemd đủ dùng** (chroot qemu cài `systemd-sysv openssh-server
+ifupdown iproute2 dbus udev`; hostname `flp1h188`; pass root `root`; `PermitRootLogin yes`;
+getty `ttyAMA0`; fstab p24). Script: `scratchpad/mkrootfs_full.sh` → `pack_rootfs.sh` (mke2fs -d 480M).
+- **Kernel cần `CONFIG_CGROUPS`** cho systemd (thiếu → "Failed to mount API filesystems" → freeze).
+  Đã thêm CGROUPS + controllers vào `boot/kconfig/05-flp1h188.txt` + check trong build.sh. **systemd
+  boot đầy đủ**: multi-user.target, serial-getty@ttyAMA0 (login `flp1h188 login:`), ssh.service active.
+- **NIC đổi tên `eth0 → end0`** (systemd predictable naming) → `networking.service` (ifupdown eth0) FAIL.
+  Sửa `/etc/network/interfaces` dùng `end0` tĩnh `.10`. Đưa lên bằng `ip` (nhẹ) OK; **`systemctl restart
+  networking` thì gây treo** (xem dưới). Đã **đăng nhập SSH root/root từ PC** (`end0 192.168.2.10`,
+  banner OpenSSH 9.2p1) — xác nhận SSH + getty hoạt động.
+
+### ⚠️ BLOCKER: GHI eMMC dưới tải làm treo/crash (dw_mmc)
+Test tải 115s trong initramfs: **mạng(wget loop) + ĐỌC eMMC + CPU spin = ỔN ĐỊNH**. Nhưng systemd
+(journald ghi /var/log liên tục) **crash ~20s**; test tải ghi eMMC cũng crash. ⇒ **chỉ đường GHI eMMC
+dưới tải mới sập** (driver `mmc-dw-hi3798mv200`). Triệu chứng: RCU stall / NMI tới CPU không phản hồi
+(CPU kẹt trong write path giữ lock) → treo → (panic=15 reboot hoặc watchdog reset) → về ROM gốc.
+- **Không phải SMP**: `maxcpus=1` vẫn crash y hệt (đã thử, revert).
+- **Hệ quả tệ**: box treo khi p24 đang mount **rw** → ext4 p24 hỏng → boot sau `switch_root` không
+  exec được `/sbin/init` → panic. Phải **ghi lại p24 sạch** mỗi lần (dùng blob provisioning + HTTP).
+- **Hướng sửa (chưa làm)**: hạ clock eMMC (DTS `max-frequency` 50M→25M, bỏ `cap-mmc-highspeed`) hoặc
+  ép PIO (bỏ DMA) trong dw_mmc; hoặc mount rootfs **ro + overlay tmpfs** để tránh ghi + chống hỏng.
+  Đến khi sửa: dùng nhẹ/đọc-nhiều tạm được, tránh ghi nhiều.
+
+### 0c. Nạp U-Boot qua XMODEM hay đứt giữa chừng — ĐÃ VÁ
+`tools/emmctool.py xmodem_send`: chờ ACK rộng (1s, không chậm ca tốt) + drain input trước khi gửi lại +
+16 lần thử/block + pacing 1.5ms/block → link CH341 không còn đứt. `do_bootstrap` tự thử `loadx` lại
+tối đa 6 lần **tại miniboot#** (flood Ctrl+C giành prompt) nên 1 lần cắm điện là đủ, không rơi ROM gốc.
 
 ### 1. USB host — THỬ RỒI, treo khi boot (tạm gác)
 Patch store đã có đủ USB2 MV200: `205-*` (inno-usb2 PHY), `265-*` (quirk suspend EHCI/OHCI), dtsi mô tả

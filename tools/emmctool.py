@@ -148,19 +148,34 @@ def xmodem_send(ser, data):
     if kick is None:
         raise RuntimeError("XMODEM: receiver never sent C/NAK (loadx not ready?)")
     pos = 0; blk = 1; total = len(data); t0 = time.time()
-    while pos < total:
-        chunk = data[pos:pos+128]
-        if len(chunk) < 128: chunk = chunk + b'\x1a'*(128-len(chunk))
-        hdr = bytes([SOH, blk & 0xff, 0xff-(blk & 0xff)])
-        tail = struct.pack('>H', crc16(chunk)) if crcmode else bytes([sum(chunk) & 0xff])
-        pkt = hdr+chunk+tail
-        for _ in range(8):
-            ser.write(pkt); r = ser.read(1)
-            if r and r[0] == ACK: break
-            if r and r[0] == CAN: raise RuntimeError("XMODEM: CAN at blk %d" % blk)
-        else:
-            raise RuntimeError("XMODEM: too many retries at blk %d" % blk)
-        pos += 128; blk += 1
+    # Wait generously for each ACK: the box ACKs a good block in ~10 ms, so a
+    # patient read returns immediately in the common case and only stalls on a
+    # slow block. The old 0.1 s timeout made us re-blast the 131-byte packet up
+    # to 8 times while the box was still draining the previous one, overflowing
+    # its RX FIFO -> CRC error -> NAK storm -> spurious "too many retries".
+    old_to = ser.timeout; ser.timeout = 1.0
+    try:
+        while pos < total:
+            chunk = data[pos:pos+128]
+            if len(chunk) < 128: chunk = chunk + b'\x1a'*(128-len(chunk))
+            hdr = bytes([SOH, blk & 0xff, 0xff-(blk & 0xff)])
+            tail = struct.pack('>H', crc16(chunk)) if crcmode else bytes([sum(chunk) & 0xff])
+            pkt = hdr+chunk+tail
+            for _ in range(16):
+                ser.write(pkt); ser.flush(); r = ser.read(1)
+                if r and r[0] == ACK: break
+                if r and r[0] == CAN: raise RuntimeError("XMODEM: CAN at blk %d" % blk)
+                # NAK / timeout / garbage: drop any late ACK or NAK and the box's
+                # stale bytes before resending (a resent block is deduped by blk#).
+                ser.reset_input_buffer(); time.sleep(0.02)
+            else:
+                raise RuntimeError("XMODEM: too many retries at blk %d" % blk)
+            pos += 128; blk += 1
+            # brief pacing: let the box's UART FIFO / loady drain before the
+            # next block, which steadies marginal CH341 links mid-transfer.
+            time.sleep(0.0015)
+    finally:
+        ser.timeout = old_to
     # The receiver may take well over the 0.1 s port timeout to ACK the EOT;
     # returning early lets the next command's bytes be swallowed by XMODEM.
     old_to = ser.timeout; ser.timeout = 2.0
@@ -316,11 +331,33 @@ def do_bootstrap(a):
     data = open(a.fastboot,'rb').read()
     box = Box(a.port, a.baud, a.log)
     print("Sending %s (%d bytes) via XMODEM to 0x%x ..."%(a.fastboot,len(data),LOAD_ADDR), flush=True)
-    box.s.write(bytes([CAN,CAN,CAN])); time.sleep(0.4); box.s.write(b'\r'); time.sleep(0.4); box.s.read(4096)
-    box.s.reset_input_buffer()
-    box.s.write(('loadx 0x%x 0x%x\r'%(LOAD_ADDR,len(data))).encode())
-    dur = xmodem_send(box.s, data)
-    print("  loaded in %.1fs"%dur, flush=True)
+    # XMODEM over this CH341 link sometimes dies mid-transfer (the box's loadx
+    # cancels on a corrupted block). Rather than fall through to the stock boot
+    # and need a power-cycle, abort loadx, grab miniboot# again with a short
+    # Ctrl+C flood, and retry the whole transfer in place.
+    tries = int(getattr(a, 'xmodem_tries', 6) or 6)
+    dur = None
+    for attempt in range(1, tries+1):
+        box.s.write(bytes([CAN,CAN,CAN])); time.sleep(0.4); box.s.write(b'\r'); time.sleep(0.4); box.s.read(4096)
+        box.s.reset_input_buffer()
+        box.s.write(('loadx 0x%x 0x%x\r'%(LOAD_ADDR,len(data))).encode())
+        try:
+            dur = xmodem_send(box.s, data); break
+        except RuntimeError as e:
+            print("  XMODEM attempt %d/%d failed: %s"%(attempt,tries,e), flush=True)
+            if attempt == tries: box.close(); raise
+            # Cancel the box's half-done loadx and return to a CLEAN prompt:
+            # 10x CAN aborts the xmodem receiver, then drain everything the box
+            # spews (partial data echo, error text) for ~1.5 s so the next
+            # loadx's 'C' is not mistaken for a stale byte, then confirm #.
+            box.s.write(bytes([CAN]*10)); box.s.flush(); time.sleep(0.5)
+            box.s.write(b'\r'); time.sleep(0.3)
+            t_end = time.time()+1.5; box.s.timeout = 0.1
+            while time.time() < t_end: box.s.read(8192)
+            got,_ = box.ctrlc_flood(8, 'miniboot#')
+            if not got: print("  (lost miniboot# - retrying loadx anyway)", flush=True)
+            box.s.reset_input_buffer(); time.sleep(0.3)
+    print("  loaded in %.1fs (attempt %d)"%(dur, attempt), flush=True)
     time.sleep(0.5); box.s.read(8192)
     print("go 0x%x + Ctrl+C flood to reach fastboot# ..."%LOAD_ADDR, flush=True)
     box.s.write(('go 0x%x\r'%LOAD_ADDR).encode()); time.sleep(0.2)
