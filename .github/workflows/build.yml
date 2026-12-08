@@ -1,0 +1,93 @@
+name: Build FLP1H188 boot kit
+
+# Builds the mainline boot chain for the FPT Play Box 4K FLP1H188 (Hi3798MV200 CA)
+# from the sources pinned in boot/sources.env and packages a "boot kit": the
+# RAM/eMMC boot files plus the UART tools that install and boot them.
+#
+#   push tag v*           -> build + GitHub Release
+#   Run workflow (manual) -> build, artifact; tick "publish" for a Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub Release'
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    env:
+      HB: /__w/hb
+      OUTB: /__w/kit/boot/build
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            git ca-certificates curl xz-utils file cpio kmod quilt patch \
+            build-essential bison flex bc libssl-dev python3 python3-pyelftools \
+            device-tree-compiler gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf > /dev/null
+
+      - uses: actions/checkout@v4
+
+      - name: Read pinned sources
+        id: src
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . boot/sources.env
+          echo "linux_sha=$LINUX_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Linux source tarball
+        uses: actions/cache@v4
+        with:
+          path: /__w/hb/linux-${{ steps.src.outputs.linux_sha }}.tar.gz
+          key: linux-${{ steps.src.outputs.linux_sha }}
+
+      - name: Build (TF-A, kernel + initramfs, DTB, stage1 blob)
+        run: |
+          mkdir -p "$HB" "$OUTB"
+          bash boot/scripts/build.sh
+
+      - name: Package boot kit
+        id: kit
+        run: |
+          REL=$(cat "$OUTB/kernelrelease")
+          NAME="flp1h188-bootkit-${REL}-$(date -u +%Y%m%d)-r${GITHUB_RUN_NUMBER}"
+          KIT=/__w/kit
+          mkdir -p "$KIT/tools" "$KIT/firmware" "$KIT/logs"
+          cp tools/fptbox.py tools/emmctool.py tools/boxsh.py tools/grabframe.py "$KIT/tools/"
+          cp firmware/fastboot-hi3798mv2dma-64.bin "$KIT/firmware/"
+          cp boot/kit-README.md "$KIT/README.md"
+          (cd /__w && mv kit "$NAME" && tar -cJf "$NAME.tar.xz" "$NAME" && sha256sum "$NAME.tar.xz" > "$NAME.tar.xz.sha256")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "release=$REL" >> "$GITHUB_OUTPUT"
+          cat "/__w/$NAME/boot/build/sha256sums"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.kit.outputs.name }}
+          path: /__w/${{ steps.kit.outputs.name }}.tar.xz*
+          retention-days: 14
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.kit.outputs.name }}
+          name: FLP1H188 boot kit ${{ steps.kit.outputs.release }} (run ${{ github.run_number }})
+          files: /__w/${{ steps.kit.outputs.name }}.tar.xz*
+          body: |
+            Mainline Linux **${{ steps.kit.outputs.release }}** for the FPT Play Box 4K FLP1H188
+            (Hi3798MV200 CA): histb-stage1 -> TF-A BL31 -> kernel + BusyBox initramfs.
+            Pinned sources: `boot/sources.env` at ${{ github.sha }}.
+
+            Install and boot over the UART: see README.md inside the archive
+            (`python tools/fptbox.py` -> install -> emmc-boot).

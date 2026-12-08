@@ -550,7 +550,22 @@ def do_shell(a):
     return True
 
 
+def do_monitor(a):
+    """Open a separate console window that follows the UART transcript live
+    (the COM port itself can only be held by one program, the tool)."""
+    import subprocess
+    open(a.log, 'a').close()
+    ps = ("$Host.UI.RawUI.WindowTitle = 'FPT box - UART live'; "
+          "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+          "Get-Content -LiteralPath '%s' -Wait -Tail 60 -Encoding UTF8" % a.log)
+    subprocess.Popen(['powershell.exe', '-NoExit', '-NoProfile', '-Command', ps],
+                     creationflags=subprocess.CREATE_NEW_CONSOLE)
+    say('Đã mở cửa sổ "FPT box - UART live" (theo dõi %s).' % a.log)
+    return True
+
+
 ACTIONS = [
+    ('monitor', 'Mở cửa sổ xem log UART trực tiếp', do_monitor),
     ('status', 'Xem trạng thái (cổng COM, box đang ở đâu, file build)', do_status),
     ('catch', 'Dừng ở miniboot# (tự reboot: reset/telnet/SysRq; rút điện chỉ khi treo cứng)', do_catch),
     ('fastboot', 'Vào fastboot# (nạp U-Boot qua XMODEM, ~90s)', do_fastboot),

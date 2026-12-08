@@ -15,7 +15,8 @@
 | **Hướng 1 — Vòng 1: stage1 → TF-A BL31 (RAM)** | ✅ **PASS trên phần cứng** (2026-12-08) |
 | **Hướng 1 — Vòng 2: kernel → shell** | ✅ **PASS** (2026-12-08): mainline 7.4-rc5, 4 core, BusyBox shell |
 | **Hướng 1 — Vòng 3: ethernet / eMMC / watchdog** | ✅ **PASS** (2026-12-08): eth 90 Mbit/s, eMMC RO 44 MB/s, wdt, reboot |
-| **HDMI (VDP)** | ❌ Chưa ra hình — VDP đọc toàn 0 (xem vòng 3) |
+| **HDMI (VDP)** | ❌ Chưa ra hình — cần viết driver VDP cho MV200 (xem "Màn hình đen") |
+| **GitHub Actions → Release boot kit** | ✅ workflow sẵn sàng (`.github/workflows/build.yml`); build sạch kiểu CI đã boot trên box |
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
 | **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | ⏳ **CHƯA LÀM** (chỗ cần tiếp tục) |
 
@@ -112,7 +113,7 @@ lại và giải thích lỗi: [`boot/README.md`](boot/README.md) mục "Vòng 2
 không có ngắt nào (Group 0 + `GICC_PMR`=0 bị khoá phía secure). Đã vá TF-A:
 `boot/patches/tfa-0001-hi3798mv200h-hand-all-interrupts-to-group1.patch` (đã áp trong `~/hb/tfa`).
 
-Artifacts (`boot/build/`, gitignored, tái tạo bằng `boot/scripts/build-round2.sh`):
+Artifacts (`boot/build/`, gitignored, tái tạo bằng `boot/scripts/build.sh`):
 `Image` (14.6MB, initramfs nhúng), `hi3798mv200-fpt-flp1h188-psci.dtb`, `blob.bin` (106KB,
 mang DTB board), `bl31.bin` (đã vá GIC), `kernel.config`.
 
@@ -133,6 +134,25 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
   Chuỗi của ta không có ai khởi tạo hiển thị trước kernel (logo chỉ có khi loader gốc chạy).
   Đang `disabled` trong DTS.
 
+## Màn hình đen (HDMI) — đã điều tra (2026-12-08)
+- **Logo FPT do miniboot vẽ khi autoboot**, ngay sau `Press Ctrl+C quit autoboot` (đo: tín hiệu HDMI
+  xuất hiện ở 5,5 s, trước khi nạp Secure OS) — `boot/scripts/logo_timeline.py` + capture card.
+  Chuỗi của ta bắt miniboot **trước** đó ⇒ phần cứng hiển thị nguội: `CRG54=0x40000000`
+  (VOU reset bit30 bật, mọi clock tắt), không có prompt nào sau lúc vẽ logo để "mượn" trạng thái.
+- `ca ca_logo` có trong danh sách nhưng bản này trả "Not support this command".
+- Driver mainline `histb-vdp4` viết cho **MV200H** (bit30 phải BẬT); trên MV200 của ta (giống
+  EC6109U) VDP đọc toàn 0, xoá bit30 khi có clock ⇒ treo bus. ⇒ **Cần viết lại phần khởi tạo VDP/HDMI
+  cho MV200** theo SDK HiSTB (`HiSTBLinuxV100R005`, drv disp/hdmi) — việc driver lớn, làm riêng.
+- Kiểm tra hình tự động: `python tools/grabframe.py` (capture card "USB Video", index 0, 1080p;
+  đóng app Camera trước).
+
+## GitHub Actions
+`.github/workflows/build.yml` (runner Ubuntu + container `debian:trixie`): `boot/scripts/build.sh`
+→ đóng gói **boot kit** `flp1h188-bootkit-<kernel>-<ngày>-r<run>.tar.xz` (cấu trúc giống repo:
+`boot/build`, `tools`, `firmware`, `README.md` = `boot/kit-README.md`) → artifact; tag `v*` hoặc
+chạy tay + `publish` → GitHub Release. Nguồn ghim ở `boot/sources.env`.
+Build sạch kiểu CI (thư mục mới, tải mọi nguồn) đã kiểm: `ram-boot` lên shell trên box.
+**Chưa push**: repo chưa có remote GitHub.
 ## ⏳ VÒNG 4 — việc tiếp theo
 1. **Rootfs thật**: USB (EHCI/OHCI/xHCI — DTS EC6109U có `usb2_phy1` + `hisilicon,mv200-setup`,
    cần patch 0003 EC6109U) → boot Debian/Armbian arm64 rootfs từ USB, `root=` qua bootargs.
@@ -160,9 +180,9 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
   dtc -I dts -O dtb -o ~/hb/out/t.dtb /mnt/d/Working/Projects/tvbox/FPT-4K-FLP1H188/boot/hi3798mv200-stage1test.dts
   cd ~/hb/stage1 && make CHIP=hi3798mv200h DTB=/root/hb/out/t.dtb ACROSS=arm-linux-gnueabihf-
   # Vòng 2 - tất cả (initramfs + kernel + dtb + blob + bl31 -> boot/build):
-  bash /mnt/d/Working/Projects/tvbox/FPT-4K-FLP1H188/boot/scripts/build-round2.sh
+  HB=/root/hb bash /mnt/d/Working/Projects/tvbox/FPT-4K-FLP1H188/boot/scripts/build.sh   # nguồn ghim boot/sources.env
   # chỉ đổi bootargs / DTS (build lại dtb + blob):
-  bash /mnt/d/Working/Projects/tvbox/FPT-4K-FLP1H188/boot/scripts/restage-blob.sh "<bootargs hoặc rỗng>"
+  HB=/root/hb bash /mnt/d/Working/Projects/tvbox/FPT-4K-FLP1H188/boot/scripts/restage-blob.sh "<bootargs hoặc rỗng>"
   ```
 
 ---
@@ -197,12 +217,15 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
 - Box CA: GIC cần EL3 mở Group 1 + `GICC_PMR` (xem vá TF-A ở trên).
 - Fastboot in `N blocks written: OK` (không phải `write: OK`) — đã sửa trong emmctool/fptbox.
 - **Đừng đưa `reset` vào danh sách lệnh dò** ở miniboot: nó reboot ngay (đã lỡ một lần, vô hại).
+- Miniboot: `?` liệt kê lệnh (và `<lệnh> ?` liệt kê lệnh con). **TUYỆT ĐỐI KHÔNG** gõ `ca otpwrite`,
+  `ca burnflash`, `ca aa_BurnFlashName`, `ca encryptboot`, `saveenv`, `clearenv` (OTP/flash, không đảo ngược).
+- codeload GitHub trả **429** khi tải tarball dồn dập → `build.sh` retry rồi fallback `git fetch --depth 1`.
 - **Treo bus (MMIO kẹt) thì watchdog không reset được** → chỉ rút điện mới gỡ. Đừng thử `devmem`
   vào khối chưa chắc (VDP/CRG54 bit30) khi không có người ở cạnh box.
 - `force_ro` phải đặt SAU khi `mmcblk0` xuất hiện (mmc probe async, có thể muộn hơn `/init`).
 - Lệnh dài qua telnet bị line-editor busybox ngắt dòng khi echo → `boxsh.py` bọc output bằng
   marker riêng, không parse phần echo.
-- `boot/patches/linux-*.patch` được `build-round2.sh` tự áp (idempotent); patch nào không áp được
+- `boot/patches/linux-*.patch` + `tfa-*.patch` được `build.sh` tự áp (idempotent); patch nào không áp được
   sẽ làm build dừng.
 
 ---

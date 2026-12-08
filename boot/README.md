@@ -88,7 +88,7 @@ shell lên. Không ghi flash.
 
 ### Build (WSL Debian, ~2 phút với 22 core)
 ```
-wsl -d Debian -u root -- bash /mnt/d/.../boot/scripts/build-round2.sh
+wsl -d Debian -u root -- bash -c "HB=/root/hb bash /mnt/d/.../boot/scripts/build.sh"   # nguồn ghim: boot/sources.env
 ```
 - Kernel tree `~/hb/kt` = Linux `fe6ff8d5d675` (7.4-rc5, theo `~/hb/patches/baseline`) +
   `quilt push -a` 129 patch. Config = **debug line** của `histb-mainline/linux-config`
@@ -116,7 +116,7 @@ boot, IGROUPR0 banked cho từng core) và `GICC_PMR = 0xff` cho từng core (co
 `pwr_domain_on_finish`). Còn lại để kernel tự lập trình.
 
 ## ✅ Vòng 3 — ethernet / eMMC / watchdog: ĐÃ PASS (2026-12-08)
-Cùng lệnh `kboot`; kernel/DTS/init hiện tại (`build-round2.sh`). Transcript:
+Cùng lệnh `kboot`; kernel/DTS/init hiện tại (`build.sh`). Transcript:
 [`../logs/round3_kboot.txt`](../logs/round3_kboot.txt), [`../logs/round3_hdmi.txt`](../logs/round3_hdmi.txt).
 
 | Khối | Kết quả | Ghi chú |
