@@ -18,7 +18,7 @@
 | **HDMI (VDP)** | ❌ Chưa ra hình — cần viết driver VDP cho MV200 (xem "Màn hình đen") |
 | **GitHub Actions → Release boot kit** | ✅ [v0.1.0](https://github.com/thanhnhu/FPT-4K-FLP1H188/releases/tag/v0.1.0) (CI ~8 phút); gói tải từ Release đã boot trên box |
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
-| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | 🔄 **ĐANG LÀM** — ✅ USB2 host verify TRÊN PHẦN CỨNG (PHY+EHCI+OHCI probe); ⚠️ phát hiện reset ~58s do init treo sớm (không liên tục) chặn bước mount rootfs |
+| **Vòng 4: rootfs Debian/Armbian (USB/eMMC)** | 🔄 **ĐANG LÀM** — USB2 host BỊ TREO khi boot (ehci_run treo AXI vì clock USB2 chưa ungate) → **USB disabled lại**, chuyển sang **rootfs qua NFS/eMMC**. Reset "58s" các vòng trước thực chất là do bật USB. |
 | &nbsp;&nbsp;↳ write-guard vùng boot ký (kernel) | ✅ (commit `3bafeb7`) chặn mọi write/erase xuống LBA < `0x53000` + boot-partition |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
@@ -58,6 +58,12 @@ Muốn làm gì tiếp: `python tools/fptbox.py` (menu) — tool tự reboot box
 | `probe` | dò lệnh miniboot (chỉ đọc) → `logs/miniboot_probe.txt` |
 | `shell` | chạy lệnh trên box qua telnet |
 Thêm `--auto` để tool tự đi tới prompt cần (catch → fastboot).
+
+> **Chạy trong cửa sổ terminal HIỆN RÕ** (không chạy ngầm) để theo dõi trực tiếp từng bước và
+> luồng UART — XMODEM ~90 s, ram-boot watch 100-160 s là dài. Windows: mở console riêng
+> (`cmd /c start "FPT box" cmd /k "cd /d <repo> && python tools\fptbox.py ..."`). Cổng COM chỉ 1
+> chương trình giữ được ⇒ khi cửa sổ đó đang chạy thì **đừng** gọi `fptbox`/`status` ở nơi khác.
+> Tool tee vào `logs/fptbox_uart.log` — đọc file này để phân tích sau khi xong.
 
 **Miniboot (đã dò):** có `mmc read/write` (block **thập phân**), `md` (độ dài **byte**, chia hết 4),
 `mw`, `setenv`, `go`, `usb`, `loadx`, `reset`, `bootm` (ép ADVCA). **Không** có `help`, `tftp`,
@@ -159,45 +165,38 @@ Lưu ý: `tools/grabframe.py` trong v0.1.0 còn 1 dòng in tiếng Việt bị l
 Repo: https://github.com/thanhnhu/FPT-4K-FLP1H188 (public). Trên git chỉ có `logs/uart_boot_full.log`;
 mọi transcript/ảnh khác trong `logs/` là **cục bộ** (gitignore).
 ## 🔄 VÒNG 4 — đang làm
-### 1. Rootfs thật qua USB
-**Build-side ĐÃ XONG (2026-12-08):** không cần patch EC6109U riêng — patch store (`~/hb/patches`)
-đã có sẵn USB2 MV200: `205-*` (inno-usb2 PHY cho `hisilicon,hi3798mv200-usb2-phy`), `265-*`
-(EHCI/OHCI `hisilicon,hi3798mv200-ehci/-ohci` = `generic-ehci/-ohci`), và `hi3798mv200.dtsi`
-mô tả đủ node (`usb2_phy1`@9865000, `ohci`@9880000, `ehci`@9890000; USB3 `xhci/dwc3`+`usb2_phy2`
-+`combphy` riêng). Kernel Image hiện tại **đã built-in** `PHY_HISI_INNO_USB2`, ehci/ohci-platform,
-`USB_STORAGE`, SCSI/`BLK_DEV_SD`, EXT4/VFAT (verify bằng `strings Image`). Board DTS đã bật
-`&usb2_phy1 / &ehci / &ohci = okay` → chỉ rebuild **dtb+blob** (`restage-blob.sh ""`), không build
-lại kernel. DTB đã verify 3 node "okay". USB3 (dwc3/combphy) để sau: Image chưa bật `USB_DWC3` /
-`PHY_HISTB_COMBPHY`, cần build lại kernel.
+### 1. USB host — THỬ RỒI, treo khi boot (tạm gác)
+Patch store đã có đủ USB2 MV200: `205-*` (inno-usb2 PHY), `265-*` (quirk suspend EHCI/OHCI), dtsi mô tả
+`usb2_phy1`@9865000, `ohci`@9880000, `ehci`@9890000. Kernel đã built-in `PHY_HISI_INNO_USB2`,
+ehci/ohci-platform, `USB_STORAGE`, SCSI/sd, ext4/vfat.
 
-**✅ USB2 host verify trên phần cứng (2026-12-08, `logs/fptbox_uart.log` boot `go` ~dòng 6042):**
-```
-hisi-inno-phy f9865000.usb-phy: Support 2 ports in maximum   <- PHY USB2 (usb2_phy1) probe
-ehci-platform f9890000.usb: EHCI Host Controller ... new USB bus registered, bus number 2
-ohci-platform f9880000.usb: Generic Platform OHCI ... new USB bus registered, bus number 1
-histb-wdt f8a2c000.watchdog: running at probe, adopted (timeout 60s)
-```
-Cả PHY + EHCI + OHCI đều lên (chưa cắm stick nên chưa có `/dev/sda`, nhưng chuỗi clock/reset/PHY/host
-OK). DTS-only change chạy đúng trên phần cứng. Stock FW 4.4 cũng xác nhận topology: ehci/ohci 2 cổng
-trên usb2_phy1 + xhci (dwc3) riêng.
+Bật `&usb2_phy1/&ehci/&ohci = okay` → trên phần cứng: **inno-phy probe ("Support 2 ports")**, ehci/ohci
+**map được irq+iomem**, NHƯNG `ehci_run()` **treo cứng CPU ở AXI read** (không bao giờ tới
+`USB 2.0 started`) → đơ → watchdog reset ~58s. (4 CPU thì thấy `rcu_preempt stall` lúc 22s; `maxcpus=1`
+cũng treo y hệt ngay tại `ehci ... irq, io mem`.) **Reset "58s" ở các vòng debug trước đều do đúng cái
+này** — KHÔNG phải watchdog/init/SMP (đã chẩn nhầm 2 lần).
 
-**⚠️ BLOCKER mới — reset ~58s do init treo sớm (KHÔNG liên tục):**
-Lần boot mới nhất: kernel probe xong USB ở `[1.3s]` rồi **im 57s** → `[58.3s] crng init done` → watchdog
-60s nổ → reset → miniboot autoboot stock. Init **chưa in cả banner** (`=== FLP1H188 mainline initramfs`)
-⇒ treo ở init dòng 4–24 (trước `echo banner`), nghi liên quan chờ entropy/crng hoặc mmc async. Nhưng
-**không liên tục**: lần boot trước trong cùng log (cùng Image #6) vào tới shell `~ #` bình thường (~16s).
-USB **không** phải thủ phạm (probe xong init mới treo). Init (`boot/initramfs/init`) KHÔNG feed watchdog,
-`CONFIG_WATCHDOG_OPEN_TIMEOUT=0`+`WDOG_HW_RUNNING` (core đáng lẽ tự ping) — cần điều tra vì sao core
-không ping khi init treo, hoặc thêm feeder watchdog nền trong init để box sống qua chỗ treo mà debug.
+Gốc rễ (theo patch `265-02`): EHCI+OHCI của 1 cụm cổng USB2 **chung 1 bus-clock + 1 reset**; nếu
+functional-clock chưa ungate thì **mọi MMIO treo CPU ở AXI**. Tức CRG MV200 (`510-02`) hoặc inno-phy chưa
+bật bus-clock trước khi ehci đọc thanh ghi. **Sửa clock SoC = việc riêng để sau.** → Đã **revert USB về
+disabled** trong DTS cho boot ổn định lại như Vòng 3.
 
-**CÒN LẠI (cần box + USB vật lý):**
-- Giải quyết reset 58s trước (ổn định boot) → rồi cắm USB stick, xác nhận `/dev/sda` enumerate.
-- Chuẩn bị rootfs arm64 (debootstrap Debian, hoặc tải Armbian) lên stick; đặt
-  `root=/dev/sda1 rootwait rw` qua bootargs (`restage-blob.sh "<bootargs>"`), `/init` làm
-  `switch_root` sang USB. (Write-guard kernel bảo vệ eMMC nếu lỡ trỏ nhầm.)
+### 1b. Rootfs thật qua NFS (đang theo) / hoặc eMMC
+Ethernet tốt (90 Mbit/s) ⇒ boot rootfs Debian/Armbian arm64 thật mà không cần USB.
+- Kernel **chưa có `CONFIG_NFS_FS`** → thêm `NFS_FS=y, NFS_V3=y, ROOT_NFS=y` (+`NFS_V4`), build lại.
+- **Serving là nút thắt:** `192.168.2.6` = **Wi-Fi của PC** (PC+box cùng LAN router .1). Win 11 **Home
+  KHÔNG có Server for NFS**; WSL **NAT** (172.20.x) ⇒ NFS trong WSL không tới `.6` trừ khi bật **mirrored
+  networking** (`.wslconfig`+`wsl --shutdown`+firewall) — can thiệp máy.
+- **Phương án eMMC (ít can thiệp hơn):** tải rootfs qua HTTP/TFTP từ Python-server-tại-.6 (đã chạy được)
+  → ghi vào partition eMMC **an toàn** (`download` p24 512M / `data` p28 / `usrdata` p29 — đều > block
+  `0x53000`, write-guard chặn vùng boot) → `root=/dev/mmcblk0pXX`. Bền, không phụ thuộc mạng sau đó.
+- Rootfs: `debootstrap` (cần qemu-aarch64 binfmt trong WSL) hoặc tải tarball sẵn (ubuntu-base/Armbian arm64).
 
-**Tooling note:** `fptbox catch` báo "KHÔNG bắt được" nhưng thực tế box VÀO miniboot# (false-negative
-match prompt). Sau catch, chạy `status` xác nhận `UART: miniboot` rồi `fastboot` + `ram-boot` thẳng.
+**Tooling note:** `fptbox catch` đôi khi báo "KHÔNG bắt được" nhưng box VẪN vào miniboot# (false-negative).
+Sau catch chạy `status` xác nhận `UART: miniboot` rồi `fastboot` + `ram-boot`.
+
+**Init đã gắn:** marker `+++ INIT <step>` ra console + feeder watchdog nền (`boot/initramfs/init`) — giữ
+lại cho bước NFS/eMMC switch_root.
 
 ### 2. (cũ) các mục còn lại
 - **HDMI** (tuỳ chọn, khó): thử đúng thứ tự EC6109U (xoá bit30 TRƯỚC khi bật clock HD / pixel),
