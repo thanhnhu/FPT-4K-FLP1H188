@@ -153,6 +153,15 @@ khi để loader gốc chạy). Patch EC6109U `0001-drm-histb-vdp-clear-CRG54...
 Tất cả trong RAM, dùng `go`, **không `mmc write`**, **không `saveenv`**. Mất điện là về ROM gốc.
 Nếu cần khôi phục bất cứ thứ gì: `emmctool.py restore --image emmc_full.img`.
 
+**Write-guard trong kernel** (cho Vòng 4, khi bắt đầu ghi rootfs lên eMMC):
+[`patches/linux-0002-...`](patches/linux-0002-mmc-block-write-guard-for-the-signed-boot-area.patch)
+vá `drivers/mmc/core/block.c` để kernel **từ chối mọi write/erase/discard** xuống vùng user-area
+dưới LBA `0x53000` (miniboot…trustedcore, không khôi phục được bằng phần mềm) **và** mọi write
+xuống hai boot-partition phần cứng — bất kể do `dd`, `mkfs`, `parted`, installer hay ioctl phát ra
+(trả `BLK_STS_PROTECTION`, log `write guard: refused`). Tắt bằng `mmc_block.wp_below=0`.
+`build.sh` tự áp patch này (vòng `boot/patches/linux-*.patch`); `scripts/wp_patch.py` là bộ sinh
+patch idempotent dùng khi phát triển. Image hiện tại đã build kèm guard.
+
 ## Build lại artifacts (WSL Debian)
 ```sh
 # toolchain: apt install gcc-arm-linux-gnueabihf gcc-aarch64-linux-gnu device-tree-compiler build-essential bison flex libssl-dev bc python3-pyelftools
