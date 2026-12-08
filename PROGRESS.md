@@ -212,9 +212,20 @@ dưới tải mới sập** (driver `mmc-dw-hi3798mv200`). Triệu chứng: RCU 
 - **Không phải SMP**: `maxcpus=1` vẫn crash y hệt (đã thử, revert).
 - **Hệ quả tệ**: box treo khi p24 đang mount **rw** → ext4 p24 hỏng → boot sau `switch_root` không
   exec được `/sbin/init` → panic. Phải **ghi lại p24 sạch** mỗi lần (dùng blob provisioning + HTTP).
-- **Hướng sửa (chưa làm)**: hạ clock eMMC (DTS `max-frequency` 50M→25M, bỏ `cap-mmc-highspeed`) hoặc
-  ép PIO (bỏ DMA) trong dw_mmc; hoặc mount rootfs **ro + overlay tmpfs** để tránh ghi + chống hỏng.
-  Đến khi sửa: dùng nhẹ/đọc-nhiều tạm được, tránh ghi nhiều.
+- **CÁCH DEBUG nên làm ĐẦU TIÊN phiên sau — xác nhận "không ghi thì không crash":** boot y như hiện
+  tại (full systemd) nhưng **cấm mọi ghi eMMC**, để chạy idle + đọc/SSH thật lâu (10+ phút) xem có
+  crash không. Nếu **đứng vững** ⇒ khẳng định 100% thủ phạm là đường GHI eMMC, và cấu hình này cũng
+  chính là **lời giải** luôn. Hai cách cấm ghi:
+  1. **`systemd.volatile=overlay`** (gọn nhất): thêm vào bootargs (sau `fptinit=/sbin/init`). systemd
+     phủ `/` bằng overlay có lớp trên là tmpfs ⇒ **mọi ghi vào RAM, eMMC root chỉ đọc** ⇒ không ghi,
+     không hỏng. systemd vẫn boot đủ (journald/log vào RAM). Đây vừa là test, vừa là fix tạm bền.
+  2. Hoặc sửa `boot/initramfs/init` mount p24 `-o ro` (thêm cờ `fptro=1`) rồi `switch_root` — thô hơn,
+     nhiều service systemd sẽ fail nhưng kernel không ghi eMMC → đủ để xem có còn crash không.
+  Nếu ro vẫn crash ⇒ KHÔNG phải write path, phải đào tiếp (IRQ/DMA/clock dw_mmc, hoặc femac).
+- **Hướng sửa (chưa làm)**: nếu test trên xác nhận do ghi → chốt **ro + overlay tmpfs** (hoặc tmpfs cho
+  `/var/log /tmp /var/tmp`, journald `Storage=volatile`) làm cấu hình chạy thật. Song song có thể thử
+  hạ clock eMMC (DTS `max-frequency` 50M→25M, bỏ `cap-mmc-highspeed`) / ép PIO (bỏ DMA) trong dw_mmc
+  để cho phép ghi an toàn. Đến khi sửa: dùng nhẹ/đọc-nhiều tạm được, tránh ghi nhiều.
 
 **RESUME (phiên sau):** box đang để p24 **ext4 hỏng** (crash cuối lúc mount rw) → cần ghi lại mới boot
 Debian. Ảnh full systemd đã sẵn: WSL `~/hb/out/rootfs.ext4.gz` + `scratchpad/rootfs.ext4.gz` (gitignore,
