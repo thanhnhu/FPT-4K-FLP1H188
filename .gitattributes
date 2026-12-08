@@ -3,3 +3,6 @@
 *.patch text eol=lf
 *.dts text eol=lf
 boot/initramfs/init text eol=lf
+*.env text eol=lf
+boot/kconfig/* text eol=lf
+*.yml text eol=lf
