@@ -59,6 +59,33 @@ thấy, chỉ sau đó mới qua kiểm ADVCA). Không có khóa (không trích 
 được image hợp lệ vào `kernel`/`kernelbak`**; ghi plaintext vào đó chỉ cho ra rác khi loader "giải
 mã". **Kết luận: không có đường đi nhờ autoboot gốc. Chuyển sang 1b.**
 
+**1a2. Hướng mới, CHƯA THỬ (cần user/pass vào ROM gốc, đang KHÔNG có) — chainload bằng `kexec`.**
+Root đang chạy không đọc được khóa OTP (khóa chỉ cấp cho khối mã hóa phần cứng lúc boot, không lộ ra
+thanh ghi CPU đọc được), nên root **không** giúp tự ký/mã hóa lại `kernel`/`kernelbak`. Nhưng mở hướng
+khác, không đụng gì tới vùng mã hóa:
+- Để ROM gốc tự boot bình thường (đúng chuỗi ký/mã hóa, hợp lệ) tới khi Linux 4.4 chạy — CPU lúc đó
+  đang chạy **bản đã giải mã**. Nếu kernel đó có `CONFIG_KEXEC=y` và không bật `CONFIG_KEXEC_SIG`
+  (khả năng cao với kernel 4.4 đời STB — kiểm bằng `zcat /proc/config.gz | grep KEXEC` hoặc tìm binary
+  `kexec` một khi có shell), root có thể **nạp thẳng kernel mainline của mình vào RAM rồi `kexec -e`
+  nhảy sang** — không qua lại bước giải mã/kiểm ADVCA nào nữa. Tự boot thật sự mỗi lần cắm điện, không
+  cần ESP/UART.
+- Hướng phụ nếu không có `kexec`: vì kernel 4.4 đang chạy chính là **plaintext đã giải mã** nằm trong
+  RAM, nếu root đọc được `/dev/mem`, so nó với bản ciphertext đã có sẵn trong dump (`kernel` partition,
+  cùng nội dung, cùng độ dài) — **known-plaintext**. Nếu khóa là kiểu scramble/XOR tái dùng (khá phổ
+  biến ở DRM STB giá rẻ, không phải AES thật — nên kiểm notes của `third_party/ec6109u-histb-research`
+  xem họ có đụng tới chuyện này không) thì lộ luôn keystream, cho phép tự "mã hóa" kernel của mình để
+  ghi vào `kernel`/`kernelbak`, tốt hơn `kexec` (ROM gốc boot thẳng vào ROM mình, không qua bước trung
+  gian nào).
+- Bế tắc từ gốc: **chưa có user/pass vào ROM gốc.** Cổng UART của nó đòi `(none) login:`, chưa dò được
+  gì (serial/MAC trong `deviceinfo`/`configs` chỉ là dữ liệu của box, không chắc là mật khẩu — đáng thử
+  nhưng đừng coi là chắc). Việc thử login không phá gì cả (không ghi, không `saveenv`) nên tự làm được,
+  không cần hỏi trước.
+- **Đã cân nhắc và XẾP SAU:** JTAG (dừng CPU giữa chừng, đọc RAM trước khi kiểm chữ ký). Lý do xếp sau:
+  bản CA thường khóa luôn JTAG bằng fuse (không biết trước được, phải có đầu dò vật lý mới biết); không
+  có datasheet/pinout công khai cho chip/board này nên phải dò mù; không biết thời điểm chính xác trong
+  mili-giây để đặt breakpoint vì bootROM không dump được. Tốn công nhất, xác suất thành công thấp nhất
+  trong 3 hướng (1a2 kexec, 1b ESP, JTAG) — chỉ quay lại nếu cả hai hướng kia bế tắc.
+
 **1b. Phương án chắc ăn nếu 1a không được: mạch ESP làm "người gõ phím".** ESP32/ESP8266 (người dùng
 đã quen, xem repo `hass`) nối TX/RX/GND 3.3 V vào UART box. Lúc bật điện: flood Ctrl+C → đợi
 `miniboot#` → 3 × `mmc read` → 4 × `mw` (ETH_FIXUP trong `tools/fptbox.py`) → `go 0x02000000`.
