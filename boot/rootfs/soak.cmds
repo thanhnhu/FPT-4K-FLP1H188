@@ -1,0 +1,4 @@
+dmesg -n 5
+cd /root; dd if=/dev/urandom of=/tmp/rnd bs=1M count=32 2>/dev/null; R=$(md5sum </tmp/rnd); echo $R
+ok=0; bad=0; end=$((SECONDS+1800)); while [ $SECONDS -lt $end ]; do cp /tmp/rnd big; sync; for i in $(seq 40); do logger stress $i; echo x$i >> small; sync small; done; echo 3 >/proc/sys/vm/drop_caches; if [ "$(md5sum <big)" = "$R" ]; then ok=$((ok+1)); else bad=$((bad+1)); fi; done; echo ok=$ok bad=$bad; rm -f big small; sync
+cut -d' ' -f1 /proc/uptime; dmesg | grep -E 'Data timeout|I/O error|EXT4-fs (error|warning)|stall|soft lockup|blocked for' | tail -20

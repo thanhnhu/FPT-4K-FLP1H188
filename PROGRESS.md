@@ -27,6 +27,88 @@ nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắ
 
 ---
 
+## 🎯 VIỆC TIẾP THEO: ROM Armbian (phiên mới đọc mục này trước)
+
+**Đích:** flash một lần, cắm điện là box tự lên Armbian, dùng được như mini server (LAN + SSH).
+HDMI / Wi-Fi / USB là phần thêm, không chặn bản đầu.
+
+**Đã có:** kernel 7.4-rc5 boot từ eMMC, Debian 12 systemd `running`, eth/eMMC/watchdog/reboot.
+**Còn thiếu để gọi là ROM:** (1) tự boot không cần PC, (2) rootfs Armbian đủ chỗ, (3) kernel đủ tính
+năng, (4) cài bằng một lệnh.
+
+### Cách làm việc (đã đúc kết)
+- Box nối UART COM6 với PC `192.168.2.6`, box `192.168.2.10`. `fptbox catch` tự reboot từ xa; chỉ treo
+  cứng mới cần người rút điện.
+- Bước dài: chạy **Bash nền** (xong tự báo). Không mở cửa sổ `cmd /k` rồi chờ file đánh dấu.
+- Ghi eMMC chỉ bằng kernel đã vá. Không bao giờ ghi block `< 0x53000`.
+- Trong Debian: `python tools/uartsh.py boot/rootfs/soak.cmds` (stress 30 phút) hoặc SSH.
+- Được tự làm: build, ram-boot, `install` vào `Reserved`, ghi p24 và p30 (`others`).
+  **Phải hỏi người dùng trước:** ghi phân vùng khác (nhất là `kernel`/`kernelbak`/`bootargs`),
+  `saveenv`, mọi lệnh `ca ...`, mua/đấu phần cứng, commit/push/dời tag.
+
+### Bước 1 — Tự boot (quyết định số phận của "ROM", làm trước)
+Hiện miniboot không có `bootcmd` nên mỗi lần cắm điện phải có máy gõ lệnh qua UART.
+
+**1a. Khảo sát, CHỈ ĐỌC (vài giờ):** ROM gốc tự boot được từ phân vùng `kernel`, ta có đi nhờ được không?
+- Dữ kiện: log boot gốc in `Check Hisilicon_ADVCA ... Not hisilicon ADVCA image` rồi **vẫn**
+  `Starting kernel` (uImage load `0x2000000`). Nhưng nội dung `kernel` trong dump **không phải uImage
+  trần**: word0 = `0x0398A3E0` (độ dài), word1 = 1, sau đó dữ liệu nhìn như mã hoá/ký.
+- Cần làm: tách `loader` (block `0xF000`, 64 MiB) từ `emmc_full.img`, phân tích tĩnh
+  (skill `reverse-engineer-anything`) đoạn đọc `kernel`: có bắt buộc giải mã/kiểm chữ ký không, có
+  đường lui sang uImage trần / `kernelbak` / USB upgrade không. Xem luôn env ở phân vùng `bootargs`
+  có được đọc không.
+- Lưu ý: trên đường autoboot, loader vào kernel ở AArch32 **non-secure** (sau TEE + BL31 v1.2), còn
+  stage1 của ta hiện chạy từ `go` (secure). Kể cả nạp được image thì stage1 có thể không đủ quyền.
+  Phải trả lời cả câu này.
+- **Xong khi:** viết kết luận có dẫn chứng vào mục này. Muốn thử ghi `kernel` thì hỏi người dùng
+  (khôi phục được bằng `restore` từ dump, vì bootloader không bị đụng).
+
+**1b. Phương án chắc ăn nếu 1a không được: mạch ESP làm "người gõ phím".** ESP32/ESP8266 (người dùng
+đã quen, xem repo `hass`) nối TX/RX/GND 3.3 V vào UART box. Lúc bật điện: flood Ctrl+C → đợi
+`miniboot#` → 3 × `mmc read` → 4 × `mw` (ETH_FIXUP trong `tools/fptbox.py`) → `go 0x02000000`.
+- Firmware không nên phụ thuộc manifest: dùng **số block cố định**, thử bằng `fptbox` trước và kiểm
+  chồng lấn (blob ≤ 256 block, bl31 ≤ 64 để không đè DTB ở `0x02016000`, Image dư chỗ).
+- Đọc lại `do_emmc_boot()` để biết đúng cú pháp (miniboot dùng số **thập phân**).
+- Cân nhắc đưa ETH_FIXUP vào TF-A/kernel để ESP gõ ít hơn.
+- **Xong khi:** rút/cắm điện 10 lần, 10 lần SSH được mà PC không nối UART.
+
+### Bước 2 — Rootfs sang `others` (p30, 4,45 GiB, dump toàn số 0 nên không mất gì)
+- Thêm `fptbox rootfs --image X.ext4.gz [--part others]`: boot shell provisioning → tải qua HTTP →
+  `dd` → đọc lại so md5 → đặt `fptroot=/dev/mmcblk0p30`. Hiện đang làm tay (xem mục 0b); muốn về shell
+  provisioning thì dựng blob bỏ `fptroot=` (`boot/rootfs/`, `boot/scripts/restage-blob.sh`).
+- Đổi `fptroot=` mặc định trong DTS sang p30, `resize2fs` lần boot đầu, thêm zram swap (RAM 937 MiB).
+- **Xong khi:** Debian chạy từ p30, `soak.cmds` sạch.
+
+### Bước 3 — Kernel đủ cho Armbian (`boot/kconfig/05-flp1h188.txt`)
+Đang **tắt**: `MODULES`, `OVERLAY_FS`, `NETFILTER`/`NF_TABLES`, `BRIDGE`, `TUN`, `ZRAM`, `BPF_SYSCALL`,
+`FANOTIFY`, `WIREGUARD`. Bật chúng, đối chiếu thêm với config kernel arm64 của Armbian.
+- Bật `MODULES` thì `build.sh` phải `modules_install` và đưa `/lib/modules` vào rootfs.
+- Chạy lại soak sau mỗi lần đổi config (lỗi treo eMMC chưa giải thích được, có thể quay lại).
+- **Xong khi:** soak sạch, `nft`, `docker` hoặc container cơ bản chạy.
+
+### Bước 4 — Rootfs Armbian thật
+- Đọc tài liệu Armbian build framework hiện hành trước (đừng làm theo trí nhớ). Host build: WSL
+  Debian hiện có có thể không được hỗ trợ; kiểm yêu cầu, khả năng cần Ubuntu/Docker.
+- Đi 2 nấc: (4a) Armbian dựng **rootfs** cho board userpatches `flp1h188` (arm64, không bootloader),
+  kernel vẫn từ `boot/scripts/build.sh`, chặn apt thay kernel; (4b) sau này đưa kernel + patch store
+  histb thành một kernel family của Armbian.
+- Mạng: DHCP (đừng giữ IP tĩnh `.10`), đặt MAC riêng theo box (đang cố định `02:11:22:33:44:55`),
+  ép đổi mật khẩu lần đầu, không để `root/root`. NIC tên `end0`.
+- **Xong khi:** `armbian` boot tới SSH, `systemctl is-system-running` = `running`, soak sạch.
+
+### Bước 5 — Đóng gói phát hành
+CI xuất boot kit + ảnh rootfs; `fptbox` cài trọn bộ bằng một lệnh; README cho người chưa biết gì.
+Ảnh rootfs **không** được chứa khoá/MAC/dữ liệu từ dump. Chỉ giữ một Release `v0.1.0` (dời tag).
+
+### Phần thêm (sau bản đầu)
+1. **USB host** (mở rộng ổ đĩa, Wi-Fi USB): `ehci_run()` treo vì bus clock chưa ungate (mục "1. USB
+   host"); đối chiếu patch `0003-phy-hisi-inno-usb2-use-MV200...` trong EC6109U.
+2. **HDMI**: viết khởi tạo VDP cho MV200 (mục "Màn hình đen").
+3. eMMC DDR52 (đọc 45 → 84 MB/s theo EC6109U): chỉ sau khi ổn định lâu.
+4. Nhiệt độ/cpufreq: patch `0005-thermal` của EC6109U.
+
+---
+
 ## ⚠️ An toàn (đọc trước khi đụng box)
 - Box là **Hi3798MV200 CA** (secure boot fuse OTP). **Ghi hỏng bootloader = hard-brick không cứu
   được bằng phần mềm.** TUYỆT ĐỐI không `mmc write` vào block `[0, 0x53000)` (boot/loader/
@@ -197,7 +279,7 @@ Bỏ 2 token này (restage-blob) để quay về shell initramfs.
 ### 0b. Nâng lên Debian systemd đầy đủ (2026-12-08) — ĐÃ CHẠY, còn 1 blocker eMMC
 Rootfs minbase đã nâng thành **Debian systemd đủ dùng** (chroot qemu cài `systemd-sysv openssh-server
 ifupdown iproute2 dbus udev`; hostname `flp1h188`; pass root `root`; `PermitRootLogin yes`;
-getty `ttyAMA0`; fstab p24). Script: `scratchpad/mkrootfs_full.sh` → `pack_rootfs.sh` (mke2fs -d 480M).
+getty `ttyAMA0`; fstab p24). Script: `boot/rootfs/mkrootfs_full.sh` → `boot/rootfs/pack_rootfs.sh` (ảnh ra `boot/build/`) (mke2fs -d 480M).
 - **Kernel cần `CONFIG_CGROUPS`** cho systemd (thiếu → "Failed to mount API filesystems" → freeze).
   Đã thêm CGROUPS + controllers vào `boot/kconfig/05-flp1h188.txt` + check trong build.sh. **systemd
   boot đầy đủ**: multi-user.target, serial-getty@ttyAMA0 (login `flp1h188 login:`), ssh.service active.
@@ -224,7 +306,7 @@ trong `boot/initramfs/init`; `systemd.volatile=overlay` chỉ có tác dụng tr
 **không dùng được** với initramfs BusyBox của ta).
 
 **Luôn provisioning (ghi p24) bằng kernel đã vá.** Rootfs ghi lại như cũ: blob provisioning
-(`scratchpad/restage_prov.sh`) → `ram-boot` → HTTP `.6` → `wget | gunzip | dd of=/dev/mmcblk0p24` →
+(`boot/scripts/restage_prov.sh`) → `ram-boot` → HTTP `.6` (`python -m http.server 8080 --bind 192.168.2.6 --directory boot/build`) → `wget | gunzip | dd of=/dev/mmcblk0p24` →
 đọc lại so md5 → `restage-blob.sh ""` → `ram-boot`. md5 ảnh giải nén (480 MiB):
 `3869b01d5b315eceac6ca431a8b9d25b`.
 
@@ -235,7 +317,7 @@ trong `boot/initramfs/init`; `systemd.volatile=overlay` chỉ có tác dụng tr
   `ifup` fail "Address already assigned").
 
 **Còn lại:** ảnh `rootfs.ext4.gz` hiện có vẫn ghi `eth0` (NIC là `end0`). Sau khi ghi lại ảnh, sửa:
-`sed -i 's/\\beth0\\b/end0/g' /etc/network/interfaces`. `scratchpad/mkrootfs_full.sh` đã sửa cho
+`sed -i 's/\\beth0\\b/end0/g' /etc/network/interfaces`. `boot/rootfs/mkrootfs_full.sh` đã sửa cho
 lần build ảnh sau (rootfs không nằm trong boot kit).
 
 ### 0c. Nạp U-Boot qua XMODEM hay đứt giữa chừng — ĐÃ VÁ
