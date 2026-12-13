@@ -14,6 +14,18 @@ import sys
 import time
 
 IAC = 255
+# This PC's address on the box LAN. Connections are bound to it so that a VPN
+# route for the same subnet (e.g. Tailscale, lower metric) cannot steal them.
+LAN_IP = '192.168.2.6'
+
+
+def lan_connect(host, port, timeout, src=LAN_IP):
+    try:
+        return socket.create_connection((host, port), timeout=timeout, source_address=(src, 0))
+    except OSError as e:
+        if getattr(e, 'winerror', None) != 10049 and e.errno != 99:   # src not on this PC
+            raise
+        return socket.create_connection((host, port), timeout=timeout)
 
 
 def strip_telnet(b):
@@ -27,7 +39,7 @@ def strip_telnet(b):
 
 class BoxSh:
     def __init__(self, host, port=23, timeout=10):
-        self.s = socket.create_connection((host, port), timeout=timeout)
+        self.s = lan_connect(host, port, timeout)
         self._drain(1.0)
 
     def _drain(self, secs):

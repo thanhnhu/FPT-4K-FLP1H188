@@ -95,19 +95,34 @@ for a in $(cat /proc/cmdline); do
 done
 if [ -n "$FPTROOT" ]; then
 	m "rootfs-handoff $FPTROOT (init $FPTINIT)"
-	# the rootfs lives above the protected bootloader region; the kernel write
-	# guard still blocks blocks [0,0x53000) even with force_ro cleared, so rw is safe.
-	for f in /sys/block/mmcblk*/force_ro; do [ -e "$f" ] && echo 0 > "$f"; done
 	i=0; while [ $i -lt 20 ] && [ ! -b "$FPTROOT" ]; do sleep 0.5; i=$((i+1)); done
-	if mount -t ext4 "$FPTROOT" /mnt 2>/dev/null || mount "$FPTROOT" /mnt 2>/dev/null; then
-		[ -x "/mnt${FPTINIT}" ] || { echo "diag: $FPTINIT missing on $FPTROOT" | k; }
-		mount --move /dev /mnt/dev 2>/dev/null
-		mount --move /proc /mnt/proc 2>/dev/null
-		mount --move /sys /mnt/sys 2>/dev/null
-		m "switch_root -> $FPTROOT $FPTINIT"
-		exec switch_root /mnt "$FPTINIT"
+	# Probe read-only first (force_ro still 1, noload = no journal replay): on a
+	# box without our rootfs this partition holds stock ROM data, leave it alone.
+	# -L: Debian's /sbin/init is an absolute symlink, dangling from here.
+	found=
+	if mount -t ext4 -o ro,noload "$FPTROOT" /mnt 2>/dev/null; then
+		{ [ -x "/mnt${FPTINIT}" ] || [ -L "/mnt${FPTINIT}" ]; } && found=1
+		umount /mnt
 	fi
-	echo "diag: rootfs $FPTROOT mount FAILED -> initramfs shell" | k
+	if [ -n "$found" ]; then
+		# the rootfs lives above the protected bootloader region; the kernel write
+		# guard still blocks blocks [0,0x53000) even with force_ro cleared.
+		for f in /sys/block/mmcblk*/force_ro; do [ -e "$f" ] && echo 0 > "$f"; done
+		if mount -t ext4 "$FPTROOT" /mnt; then
+			# the provisioning telnetd is a passwordless root shell and would
+			# survive switch_root.
+			killall telnetd 2>/dev/null
+			# hand over an unconfigured NIC, else ifup fails "already assigned".
+			ip addr flush dev eth0 2>/dev/null; ip link set eth0 down 2>/dev/null
+			mount --move /dev /mnt/dev 2>/dev/null
+			mount --move /proc /mnt/proc 2>/dev/null
+			mount --move /sys /mnt/sys 2>/dev/null
+			m "switch_root -> $FPTROOT $FPTINIT"
+			exec switch_root /mnt "$FPTINIT"
+		fi
+		for f in /sys/block/mmcblk*/force_ro; do [ -e "$f" ] && echo 1 > "$f"; done
+	fi
+	echo "diag: no usable rootfs on $FPTROOT ($FPTINIT) -> initramfs shell" | k
 fi
 
 m shell-begin

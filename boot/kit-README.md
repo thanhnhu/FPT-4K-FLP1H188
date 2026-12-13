@@ -18,6 +18,8 @@ python tools/fptbox.py            # menu tiếng Việt
    bootloader), đọc lại so từng byte. Làm 1 lần cho mỗi bản kit.
 2. **emmc-boot** — mỗi lần muốn chạy Linux: tool tự reboot box, bắt `miniboot#` qua UART, đọc ROM
    từ eMMC vào RAM và `go` (~15 giây tới shell). Shell trên UART và telnet `192.168.2.10`.
+   Nếu phân vùng `download` (p24) đã có rootfs Debian thì boot thẳng vào đó (đăng nhập UART/SSH,
+   telnet bị tắt); chưa có thì dừng ở shell initramfs, p24 không bị đụng tới.
 3. **ram-boot** — thử bản mới mà không ghi eMMC (nạp qua tftp, ~2,5 phút).
 4. **monitor** — mở cửa sổ xem log UART trực tiếp.
 

@@ -41,6 +41,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emmctool as E                                   # noqa: E402
+from boxsh import lan_connect                          # noqa: E402
 import serial                                          # noqa: E402
 from serial.tools import list_ports                    # noqa: E402
 
@@ -135,7 +136,7 @@ def run_em(fn, n):
 
 def telnet_alive(timeout=1.5):
     try:
-        socket.create_connection((BOX_IP, 23), timeout=timeout).close()
+        lan_connect(BOX_IP, 23, timeout).close()
         return True
     except OSError:
         return False
@@ -235,7 +236,8 @@ def stream(box, secs, until=None, cmds=None):
             time.sleep(0.3)
         if until and until in buf:
             break
-    return shell
+    # a Debian rootfs on p24 ends at its login prompt instead of the shell
+    return shell or 'flp1h188 login:' in buf
 
 
 # --------------------------------------------------------------------------- actions
@@ -287,7 +289,7 @@ def do_catch(a):
     elif telnet_alive():
         say('Linux mainline đang chạy -> gửi `reboot -f` qua telnet.')
         try:
-            s = socket.create_connection((BOX_IP, 23), timeout=3)
+            s = lan_connect(BOX_IP, 23, 3)
             time.sleep(0.8)
             s.sendall(b'reboot -f\r\n')
             time.sleep(0.3)
@@ -458,7 +460,7 @@ def do_emmc_boot(a):
     box.s.write(b'go 0x02000000\r')
     shell = stream(box, a.watch, cmds=a.cmd)
     box.close()
-    say('\n[emmc-boot] shell: %s' % shell)
+    say('\n[emmc-boot] booted: %s' % shell)
     return shell
 
 

@@ -77,6 +77,20 @@ jobs:
           path: /__w/${{ steps.kit.outputs.name }}.tar.xz*
           retention-days: 14
 
+      # Re-pushing a tag must replace its Release: asset names carry the date and
+      # run number, so updating in place would leave the old kit next to the new.
+      - name: Remove the previous Release of this tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          API="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases"
+          ID=$(curl -s -H "Authorization: Bearer $TOKEN" "$API/tags/$GITHUB_REF_NAME" |
+            python3 -c 'import json,sys; print(json.load(sys.stdin).get("id", ""))')
+          if [ -n "$ID" ]; then
+            curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "$API/$ID"
+          fi
+
       - name: GitHub Release
         if: startsWith(github.ref, 'refs/tags/') || inputs.publish
         uses: softprops/action-gh-release@v2

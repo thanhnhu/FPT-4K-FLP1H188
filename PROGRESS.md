@@ -1,7 +1,7 @@
 # PROGRESS / HANDOFF — FPT 4K FLP1H188 (Hi3798MV200)
 
 > File bàn giao để **phiên làm việc mới** nắm ngay: đã làm gì, đang ở đâu, tiếp tục thế nào.
-> Cập nhật lần cuối: **2026-12-08**. Đọc kèm: [`README.md`](README.md),
+> Cập nhật lần cuối: **2026-12-13**. Đọc kèm: [`README.md`](README.md),
 > [`boot/README.md`](boot/README.md), [`docs/`](docs/).
 
 ---
@@ -20,6 +20,7 @@
 | **Tool `fptbox.py` + boot từ eMMC qua miniboot** | ✅ (2026-12-08): ~15 s từ miniboot tới shell, reboot từ xa |
 | **Vòng 4: rootfs Debian trên eMMC** | ✅ **ĐẠT** (2026-12-08): **Debian 12 (bookworm) arm64** boot từ eMMC p24, switch_root, chạy như root (`uname` 7.4.0-rc5-flp1h188, `/`=`/dev/mmcblk0p24`). USB host gác lại (treo clock). |
 | &nbsp;&nbsp;↳ write-guard vùng boot ký (kernel) | ✅ (commit `3bafeb7`) chặn mọi write/erase xuống LBA < `0x53000` + boot-partition |
+| **Treo khi GHI eMMC dưới tải** | ✅ (2026-12-13) hết treo với `linux-0003` (soak 30 phút sạch); cơ chế chưa giải thích được, xem mục 0b |
 
 **Mục tiêu đang theo đuổi:** chạy mainline Linux/Armbian trên box qua chuỗi **histb-mainline**
 nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắt/bật là về ROM gốc.
@@ -40,8 +41,10 @@ nạp hoàn toàn qua RAM (`go` từ `fastboot#`), **không ghi flash** → tắ
 ---
 
 ## Trạng thái BOX hiện tại
-Đang chạy Linux mainline (boot từ eMMC `Reserved` qua miniboot). Telnet `192.168.2.10`.
-Muốn làm gì tiếp: `python tools/fptbox.py` (menu) — tool tự reboot box từ xa.
+Chuỗi trong `Reserved` = kernel đã vá (`install` 2026-12-13). Đang chạy **Debian 12 systemd** từ
+`emmc-boot`: `systemctl is-system-running` = `running`, SSH `192.168.2.10` (root/root), telnet tắt.
+`fptbox catch` từ Debian đi bằng SysRq qua UART (đã thử). `fptbox shell` chỉ dùng được ở shell
+initramfs; trong Debian dùng SSH.
 
 ---
 
@@ -158,12 +161,11 @@ Chi tiết: [`boot/README.md`](boot/README.md) mục "Vòng 3". Tóm tắt:
 → đóng gói **boot kit** `flp1h188-bootkit-<kernel>-<ngày>-r<run>.tar.xz` (cấu trúc giống repo:
 `boot/build`, `tools`, `firmware`, `README.md` = `boot/kit-README.md`) → artifact; tag `v*` hoặc
 chạy tay + `publish` → GitHub Release. Nguồn ghim ở `boot/sources.env`.
-Build sạch kiểu CI (thư mục mới, tải mọi nguồn) đã kiểm: `ram-boot` lên shell trên box.
-Ra bản mới: sửa code/`boot/sources.env` → commit → `git tag -a vX.Y.Z -m ... && git push origin vX.Y.Z`.
-**v0.1.0** (2026-12-08): CI xanh, gói tải về + `tools/fptbox.py ram-boot` trong gói → shell trên box.
-Lưu ý: `tools/grabframe.py` trong v0.1.0 còn 1 dòng in tiếng Việt bị lỗi mã hoá (đã sửa ở master).
+**Chỉ giữ một Release `v0.1.0`** (ý người dùng): ra bản mới thì commit, push, rồi dời tag:
+`git tag -f -a v0.1.0 -m ... && git push -f origin v0.1.0`. Workflow tự xoá Release cũ của tag.
 Repo: https://github.com/thanhnhu/FPT-4K-FLP1H188 (public). Trên git chỉ có `logs/uart_boot_full.log`;
 mọi transcript/ảnh khác trong `logs/` là **cục bộ** (gitignore).
+
 ## ✅ VÒNG 4 — Debian thật trên eMMC (ĐẠT 2026-12-08)
 ### 0. Thành quả
 Box chạy **Debian 12 (bookworm) arm64** thật từ eMMC, tương tác qua UART như root:
@@ -204,37 +206,37 @@ getty `ttyAMA0`; fstab p24). Script: `scratchpad/mkrootfs_full.sh` → `pack_roo
   networking` thì gây treo** (xem dưới). Đã **đăng nhập SSH root/root từ PC** (`end0 192.168.2.10`,
   banner OpenSSH 9.2p1) — xác nhận SSH + getty hoạt động.
 
-### ⚠️ BLOCKER: GHI eMMC dưới tải làm treo/crash (dw_mmc)
-Test tải 115s trong initramfs: **mạng(wget loop) + ĐỌC eMMC + CPU spin = ỔN ĐỊNH**. Nhưng systemd
-(journald ghi /var/log liên tục) **crash ~20s**; test tải ghi eMMC cũng crash. ⇒ **chỉ đường GHI eMMC
-dưới tải mới sập** (driver `mmc-dw-hi3798mv200`). Triệu chứng: RCU stall / NMI tới CPU không phản hồi
-(CPU kẹt trong write path giữ lock) → treo → (panic=15 reboot hoặc watchdog reset) → về ROM gốc.
-- **Không phải SMP**: `maxcpus=1` vẫn crash y hệt (đã thử, revert).
-- **Hệ quả tệ**: box treo khi p24 đang mount **rw** → ext4 p24 hỏng → boot sau `switch_root` không
-  exec được `/sbin/init` → panic. Phải **ghi lại p24 sạch** mỗi lần (dùng blob provisioning + HTTP).
-- **CÁCH DEBUG nên làm ĐẦU TIÊN phiên sau — xác nhận "không ghi thì không crash":** boot y như hiện
-  tại (full systemd) nhưng **cấm mọi ghi eMMC**, để chạy idle + đọc/SSH thật lâu (10+ phút) xem có
-  crash không. Nếu **đứng vững** ⇒ khẳng định 100% thủ phạm là đường GHI eMMC, và cấu hình này cũng
-  chính là **lời giải** luôn. Hai cách cấm ghi:
-  1. **`systemd.volatile=overlay`** (gọn nhất): thêm vào bootargs (sau `fptinit=/sbin/init`). systemd
-     phủ `/` bằng overlay có lớp trên là tmpfs ⇒ **mọi ghi vào RAM, eMMC root chỉ đọc** ⇒ không ghi,
-     không hỏng. systemd vẫn boot đủ (journald/log vào RAM). Đây vừa là test, vừa là fix tạm bền.
-  2. Hoặc sửa `boot/initramfs/init` mount p24 `-o ro` (thêm cờ `fptro=1`) rồi `switch_root` — thô hơn,
-     nhiều service systemd sẽ fail nhưng kernel không ghi eMMC → đủ để xem có còn crash không.
-  Nếu ro vẫn crash ⇒ KHÔNG phải write path, phải đào tiếp (IRQ/DMA/clock dw_mmc, hoặc femac).
-- **Hướng sửa (chưa làm)**: nếu test trên xác nhận do ghi → chốt **ro + overlay tmpfs** (hoặc tmpfs cho
-  `/var/log /tmp /var/tmp`, journald `Storage=volatile`) làm cấu hình chạy thật. Song song có thể thử
-  hạ clock eMMC (DTS `max-frequency` 50M→25M, bỏ `cap-mmc-highspeed`) / ép PIO (bỏ DMA) trong dw_mmc
-  để cho phép ghi an toàn. Đến khi sửa: dùng nhẹ/đọc-nhiều tạm được, tránh ghi nhiều.
+### Treo khi GHI eMMC dưới tải — đã hết với `linux-0003` (2026-12-13)
+Bản vá `boot/patches/linux-0003-mmc-dw_mmc-load-tolerant-watchdog-margin.patch` (lấy từ
+`third_party/ec6109u-histb-research`, cùng SoC): nới biên watchdog phần mềm của `dw_mmc`.
+Kèm `CONFIG_SOFTLOCKUP_DETECTOR` + `CONFIG_DETECT_HUNG_TASK` để lần sau treo còn có log.
 
-**RESUME (phiên sau):** box đang để p24 **ext4 hỏng** (crash cuối lúc mount rw) → cần ghi lại mới boot
-Debian. Ảnh full systemd đã sẵn: WSL `~/hb/out/rootfs.ext4.gz` + `scratchpad/rootfs.ext4.gz` (gitignore,
-sha256 410c66420af9…; `/sbin/init`→systemd, end0 tĩnh .10, ssh root/root). Cách ghi lại:
-(1) `scratchpad/restage_prov.sh` → blob provisioning (no fptroot); (2) `python -m http.server 8080
---bind 192.168.2.6 --directory scratchpad`; (3) `fptbox ram-boot --auto --secs 75 --cmd 'echo 0 >
-/sys/block/mmcblk0/force_ro; wget -q -O- http://192.168.2.6:8080/rootfs.ext4.gz | gunzip | dd
-of=/dev/mmcblk0p24 bs=1M conv=fsync; sync'` (cắm điện khi flood); (4) `restage-blob.sh ""` → blob mặc
-định rồi `ram-boot --auto`. Sửa dw_mmc-write TRƯỚC khi dùng lâu, nếu không sẽ lại hỏng p24.
+| Phép thử | Kernel cũ (#12) | Kernel mới (#13) |
+|---|---|---|
+| initramfs, 40 × ghi 64 MB + CPU + mạng | qua (1 lần `Data timeout`) | qua (1 lần `Data timeout`) |
+| systemd, ghi 32 MB + fsync nhỏ liên tục | **treo** (`rcu_preempt stall`, CPU1 không nhận NMI) | 5 phút 95/95 và **30 phút 566/566**, `dmesg` sạch |
+| initramfs, `dd` ghi lại rootfs 480 MB | **treo** 1 lần (lần trước đó qua) | qua |
+
+**Chưa chắc chắn:** trước khi kernel cũ treo không có dòng `Data timeout` nào, nên chưa giải thích được
+vì sao nới biên watchdog lại hết treo. Kernel mới khác kernel cũ ở `linux-0003` + 2 detector. Nếu treo
+lại: xem log softlockup, rồi thử ro + overlay tmpfs (cần bật `CONFIG_OVERLAY_FS` và tự dựng overlay
+trong `boot/initramfs/init`; `systemd.volatile=overlay` chỉ có tác dụng trong initrd chạy systemd nên
+**không dùng được** với initramfs BusyBox của ta).
+
+**Luôn provisioning (ghi p24) bằng kernel đã vá.** Rootfs ghi lại như cũ: blob provisioning
+(`scratchpad/restage_prov.sh`) → `ram-boot` → HTTP `.6` → `wget | gunzip | dd of=/dev/mmcblk0p24` →
+đọc lại so md5 → `restage-blob.sh ""` → `ram-boot`. md5 ảnh giải nén (480 MiB):
+`3869b01d5b315eceac6ca431a8b9d25b`.
+
+**Đã xử lý thêm trong `boot/initramfs/init`:**
+- Mount thử p24 chỉ đọc; chỉ `switch_root` khi có init, không thì về shell (box chưa cài Debian
+  giữ nguyên dữ liệu ROM gốc trong p24).
+- Trước `switch_root`: tắt `telnetd` (root shell không mật khẩu) và gỡ IP khỏi NIC (không thì
+  `ifup` fail "Address already assigned").
+
+**Còn lại:** ảnh `rootfs.ext4.gz` hiện có vẫn ghi `eth0` (NIC là `end0`). Sau khi ghi lại ảnh, sửa:
+`sed -i 's/\\beth0\\b/end0/g' /etc/network/interfaces`. `scratchpad/mkrootfs_full.sh` đã sửa cho
+lần build ảnh sau (rootfs không nằm trong boot kit).
 
 ### 0c. Nạp U-Boot qua XMODEM hay đứt giữa chừng — ĐÃ VÁ
 `tools/emmctool.py xmodem_send`: chờ ACK rộng (1s, không chậm ca tốt) + drain input trước khi gửi lại +
@@ -308,6 +310,10 @@ Sau catch chạy `status` xác nhận `UART: miniboot` rồi `fastboot` + `ram-b
 ---
 
 ## Gotchas đã học (đừng dẫm lại)
+- **Tailscale trên PC** quảng bá route `192.168.2.0/24` (metric 5) đè route LAN: ping `.10` ra TTL=63,
+  telnet/SSH bị từ chối. `boxsh.py`/`fptbox.py` đã bind nguồn `192.168.2.6`; SSH tay thì tắt Tailscale
+  hoặc `ssh -b 192.168.2.6`.
+- `python` là shim pyenv-win: tham số chứa `< > |` hay nhiều dòng bị cmd nuốt → để lệnh trong file.
 - U-Boot cộng đồng parse `mmc` block/count/size theo **HEX**; miniboot theo **DEC**.
 - **KHÔNG BAO GIỜ `mmc rescan`** → treo controller mmc (CMD8 EXT_CSD timeout).
 - **TFTP server Windows**: `SO_REUSEADDR` cho nhiều python cùng bind `:69` → gói tới nhầm tiến

@@ -477,8 +477,9 @@ def do_kboot(a):
         if shell and pending and not d:
             c = pending.pop(0); box.s.write((c + '\r').encode()); time.sleep(0.3)
     box.close()
-    print("\n[kboot] shell reached: %s" % shell, flush=True)
-    sys.exit(0 if shell else 1)
+    booted = shell or 'flp1h188 login:' in buf   # p24 rootfs: login instead of shell
+    print("\n[kboot] booted: %s" % booted, flush=True)
+    sys.exit(0 if booted else 1)
 
 def do_server(a):
     tftp = Tftp(a.server_ip, a.out, a.log); tftp.start()
