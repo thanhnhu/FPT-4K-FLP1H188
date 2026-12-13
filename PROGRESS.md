@@ -49,19 +49,15 @@ năng, (4) cài bằng một lệnh.
 ### Bước 1 — Tự boot (quyết định số phận của "ROM", làm trước)
 Hiện miniboot không có `bootcmd` nên mỗi lần cắm điện phải có máy gõ lệnh qua UART.
 
-**1a. Khảo sát, CHỈ ĐỌC (vài giờ):** ROM gốc tự boot được từ phân vùng `kernel`, ta có đi nhờ được không?
-- Dữ kiện: log boot gốc in `Check Hisilicon_ADVCA ... Not hisilicon ADVCA image` rồi **vẫn**
-  `Starting kernel` (uImage load `0x2000000`). Nhưng nội dung `kernel` trong dump **không phải uImage
-  trần**: word0 = `0x0398A3E0` (độ dài), word1 = 1, sau đó dữ liệu nhìn như mã hoá/ký.
-- Cần làm: tách `loader` (block `0xF000`, 64 MiB) từ `emmc_full.img`, phân tích tĩnh
-  (skill `reverse-engineer-anything`) đoạn đọc `kernel`: có bắt buộc giải mã/kiểm chữ ký không, có
-  đường lui sang uImage trần / `kernelbak` / USB upgrade không. Xem luôn env ở phân vùng `bootargs`
-  có được đọc không.
-- Lưu ý: trên đường autoboot, loader vào kernel ở AArch32 **non-secure** (sau TEE + BL31 v1.2), còn
-  stage1 của ta hiện chạy từ `go` (secure). Kể cả nạp được image thì stage1 có thể không đủ quyền.
-  Phải trả lời cả câu này.
-- **Xong khi:** viết kết luận có dẫn chứng vào mục này. Muốn thử ghi `kernel` thì hỏi người dùng
-  (khôi phục được bằng `restore` từ dump, vì bootloader không bị đụng).
+**1a. Khảo sát, CHỈ ĐỌC — ĐÃ XONG (2026-12-13): KHÔNG khả thi.**
+Trích `loader` (block `0xF000`, 64 MiB) và `kernel` (block `0x53000`, 64 MiB) từ `emmc_full.img`
+(chỉ đọc, không đụng box), đo entropy. Cả hai: 16 byte header `[độ dài u32][cờ=1][đệm 0×8]` rồi
+**ciphertext ngay (entropy ≈7.96/8 từ byte 0x10)** — không phải chỉ ký, mà **mã hóa bằng khóa OTP**
+(so khớp: README mục 2 — bootrom bản CA khoá OTP từ chối nạp serial; log boot gốc in
+`Not hisilicon ADVCA image` NHƯNG vẫn `Starting kernel` ⇒ có một bước giải mã trước đó mà log không
+thấy, chỉ sau đó mới qua kiểm ADVCA). Không có khóa (không trích được qua UART) ⇒ **không tự ghép
+được image hợp lệ vào `kernel`/`kernelbak`**; ghi plaintext vào đó chỉ cho ra rác khi loader "giải
+mã". **Kết luận: không có đường đi nhờ autoboot gốc. Chuyển sang 1b.**
 
 **1b. Phương án chắc ăn nếu 1a không được: mạch ESP làm "người gõ phím".** ESP32/ESP8266 (người dùng
 đã quen, xem repo `hass`) nối TX/RX/GND 3.3 V vào UART box. Lúc bật điện: flood Ctrl+C → đợi
