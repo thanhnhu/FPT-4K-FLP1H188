@@ -86,6 +86,31 @@ khác, không đụng gì tới vùng mã hóa:
   mili-giây để đặt breakpoint vì bootROM không dump được. Tốn công nhất, xác suất thành công thấp nhất
   trong 3 hướng (1a2 kexec, 1b ESP, JTAG) — chỉ quay lại nếu cả hai hướng kia bế tắc.
 
+**Hướng 2 — CHƯA THỬ (cũng cần user/pass vào ROM gốc): chroot Debian/Armbian lên kernel gốc,
+không đụng gì tới `kernel`/`loader`.** Khác 1a2 ở chỗ: không cần thay hẳn kernel, chỉ cần cho
+userland của mình chạy đè lên trên kernel Linux 4.4 gốc (đang tự boot hợp lệ, có sẵn HDMI/USB
+hoạt động — 2 thứ mainline đang vướng). Có root thì mọi file trong initramfs ký/mã hóa của ROM
+gốc đọc được **ở dạng đã giải mã** (CPU đang chạy plaintext), kể cả không ghi lại được —
+mở ra việc đọc script init gốc mà trước giờ (đọc dump nguội) chỉ thấy ciphertext.
+- Ý tưởng: debootstrap một rootfs Debian/Armbian tối giản, bỏ vào phân vùng ghi được, không bảo
+  vệ (`others`/p30 hoặc `download`/p24 — đang dùng cho Debian mainline, có thể dùng chung hoặc
+  tách), rồi tìm một **hook có sẵn** trong chuỗi init gốc đọc/chạy gì đó từ phân vùng ghi được
+  (ví dụ script update `check_for_update_fpt.sh`, hoặc rc script cuối cùng) để mình chèn lệnh
+  `chroot`/`pivot_root` vào đó — tự động mỗi lần boot, không cần biết kernel gốc đó có
+  `CONFIG_KEXEC` hay không.
+- Lợi nếu thành: ăn trọn 3 thứ kernel gốc đã có sẵn mà mainline đang thiếu — **HDMI, USB host,
+  và tự boot không cần ESP/UART** (chuỗi ký của ROM gốc tự chạy đúng mỗi lần cắm điện).
+- Giới hạn đã biết trước: (1) vẫn đứng sau cùng bế tắc "chưa có user/pass ROM gốc" như 1a2;
+  (2) **chưa biết có hook nào thật sự tồn tại** — phải có root rồi mới đọc được init script gốc
+  để kiểm; nếu không có, phải tìm cách khác (ví dụ raw hook ở mức sớm hơn) hoặc bỏ hướng này;
+  (3) userland gốc nhiều khả năng là BusyBox + middleware kiểu Android (thấy `ashmem`, TEE agent
+  trong log), không phải distro có `apt` — chỉ tự mang theo binary/môi trường của mình, không
+  "cài gói" theo kiểu Debian thường; (4) kernel nền vẫn là bản cũ 4.4.176 của hãng, không phải
+  mainline thật.
+- **Việc tiếp theo khi có root:** đọc thử các script trong chuỗi init gốc (tìm bằng `ps`, xem
+  `/etc/init.d` hoặc tương đương, theo dõi log boot) xem có cái nào tham chiếu tới phân vùng ghi
+  được không, trước khi quyết định hướng này có khả thi hay phải bỏ.
+
 **1b. Phương án chắc ăn nếu 1a không được: mạch ESP làm "người gõ phím".** ESP32/ESP8266 (người dùng
 đã quen, xem repo `hass`) nối TX/RX/GND 3.3 V vào UART box. Lúc bật điện: flood Ctrl+C → đợi
 `miniboot#` → 3 × `mmc read` → 4 × `mw` (ETH_FIXUP trong `tools/fptbox.py`) → `go 0x02000000`.
